@@ -23,6 +23,7 @@ const KEYS = {
   minesweeper: `chatcade.minesweeper.v${STORAGE_VERSION}`,
   timer: `chatcade.minesweeper.timer.v${STORAGE_VERSION}`,
   sudoku: `chatcade.sudoku.v${STORAGE_VERSION}`,
+  sudokuTimer: `chatcade.sudoku.timer.v${STORAGE_VERSION}`,
   best: `chatcade.best.v${STORAGE_VERSION}`,
 } as const;
 const SUDOKU_CELL_COUNT = 81;
@@ -44,7 +45,11 @@ export type PersistedState = {
 
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type Preferences = Pick<PersistedState, "activeGame" | "minesweeperDifficulty" | "sudokuDifficulty">;
-type MineTimer = Pick<MinesweeperState, "seed" | "difficulty" | "elapsedSeconds">;
+type BoardTimer = { seed: number; difficulty: Difficulty; elapsedSeconds: number };
+
+function emptyBestTimes(): PersistedState["bestTimes"] {
+  return { minesweeper: {}, sudoku: {} };
+}
 
 function createDefaultPersistedState(): PersistedState {
   return {
@@ -54,7 +59,7 @@ function createDefaultPersistedState(): PersistedState {
     sudokuDifficulty: DEFAULT_DIFFICULTY,
     minesweeper: null,
     sudoku: null,
-    bestTimes: { minesweeper: {}, sudoku: {} },
+    bestTimes: emptyBestTimes(),
   };
 }
 
@@ -244,11 +249,14 @@ function parsePreferences(value: Record<string, unknown>): Preferences | null {
     ? { activeGame, minesweeperDifficulty, sudokuDifficulty } : null;
 }
 
-function parseTimer(value: Record<string, unknown>): MineTimer | null {
+function parseTimer(value: Record<string, unknown>, isDifficulty: (value: unknown) => value is Difficulty): BoardTimer | null {
   const { seed, difficulty, elapsedSeconds } = value;
-  return isFiniteNumber(seed) && isMinesweeperDifficulty(difficulty) && isIntegerInRange(elapsedSeconds, 0)
+  return isFiniteNumber(seed) && isDifficulty(difficulty) && isIntegerInRange(elapsedSeconds, 0)
     ? { seed, difficulty, elapsedSeconds } : null;
 }
+
+const parseMineTimer = (value: Record<string, unknown>) => parseTimer(value, isMinesweeperDifficulty);
+const parseSudokuTimer = (value: Record<string, unknown>) => parseTimer(value, isSudokuDifficulty);
 
 function parseBestTimes(value: Record<string, unknown>): PersistedState["bestTimes"] | null {
   const { minesweeper, sudoku } = value;
@@ -295,6 +303,7 @@ function readPartition<T>(storage: StorageLike, key: string, parse: (value: Reco
     console.error(`ChatCade: failed to load ${key}; resetting to defaults`, error);
     removePartition(storage, key);
     if (key === KEYS.minesweeper) removePartition(storage, KEYS.timer);
+    if (key === KEYS.sudoku) removePartition(storage, KEYS.sudokuTimer);
     return null;
   }
 }
@@ -309,7 +318,7 @@ function writePartition(storage: StorageLike, key: string, data: object): boolea
   }
 }
 
-function sameMineBoard(a: MineTimer, b: MineTimer): boolean {
+function sameBoard(a: BoardTimer, b: BoardTimer): boolean {
   return a.seed === b.seed && a.difficulty === b.difficulty;
 }
 
@@ -320,13 +329,31 @@ export function loadPersistedState(storage?: StorageLike): PersistedState {
 
   const prefs = readPartition(storage, KEYS.prefs, parsePreferences);
   let minesweeper = readPartition(storage, KEYS.minesweeper, ({ board }) => isMinesweeperState(board) ? board : null) ?? null;
-  const timer = readPartition(storage, KEYS.timer, parseTimer);
-  if (minesweeper?.status === "playing" && timer && sameMineBoard(minesweeper, timer) && timer.elapsedSeconds > minesweeper.elapsedSeconds) {
+  const timer = readPartition(storage, KEYS.timer, parseMineTimer);
+  if (minesweeper?.status === "playing" && timer && sameBoard(minesweeper, timer) && timer.elapsedSeconds > minesweeper.elapsedSeconds) {
     minesweeper = { ...minesweeper, elapsedSeconds: timer.elapsedSeconds };
   }
-  const sudoku = readPartition(storage, KEYS.sudoku, ({ board }) => isSudokuState(board) ? board : null) ?? null;
-  const bestTimes = readPartition(storage, KEYS.best, parseBestTimes) ?? defaults.bestTimes;
+  const sudoku = loadSudokuState(storage) ?? null;
+  const bestTimes = loadBestTimes(storage) ?? defaults.bestTimes;
   return { ...defaults, ...prefs, minesweeper, sudoku, bestTimes };
+}
+
+export function loadBestTimes(storage?: StorageLike): PersistedState["bestTimes"] | undefined {
+  storage = resolveStorage(storage, "read");
+  if (!storage) return undefined;
+  const best = readPartition(storage, KEYS.best, parseBestTimes);
+  return best === null ? emptyBestTimes() : best;
+}
+
+export function loadSudokuState(storage?: StorageLike): SudokuState | null | undefined {
+  storage = resolveStorage(storage, "read");
+  if (!storage) return undefined;
+  const board = readPartition(storage, KEYS.sudoku, ({ board }) => isSudokuState(board) ? board : null);
+  if (!board || board.status !== "playing") return board;
+  const timer = readPartition(storage, KEYS.sudokuTimer, parseSudokuTimer);
+  if (timer === undefined) return undefined;
+  return timer && sameBoard(board, timer) && timer.elapsedSeconds > board.elapsedSeconds
+    ? { ...board, elapsedSeconds: timer.elapsedSeconds } : board;
 }
 
 export function savePreferences(prefs: Preferences, storage?: StorageLike): void {
@@ -342,35 +369,58 @@ export function saveMinesweeperState(board: MinesweeperState, storage?: StorageL
   }
 }
 
-export function saveMinesweeperTimer(board: MineTimer & Pick<MinesweeperState, "status">, storage?: StorageLike): void {
+function saveBoardTimer(
+  board: BoardTimer & { status: string }, key: string, parse: (value: Record<string, unknown>) => BoardTimer | null,
+  storage?: StorageLike,
+): void {
   if (board.status !== "playing") return;
   storage = resolveStorage(storage, "save");
   if (!storage) return;
-  const previous = readPartition(storage, KEYS.timer, parseTimer);
-  if (previous === undefined || (previous && sameMineBoard(previous, board) && previous.elapsedSeconds >= board.elapsedSeconds)) return;
+  const previous = readPartition(storage, key, parse);
+  if (previous === undefined || (previous && sameBoard(previous, board) && previous.elapsedSeconds >= board.elapsedSeconds)) return;
   const { seed, difficulty, elapsedSeconds } = board;
-  writePartition(storage, KEYS.timer, { seed, difficulty, elapsedSeconds });
+  writePartition(storage, key, { seed, difficulty, elapsedSeconds });
 }
 
-export function saveSudokuState(board: SudokuState, storage?: StorageLike): void {
+export function saveMinesweeperTimer(board: BoardTimer & Pick<MinesweeperState, "status">, storage?: StorageLike): void {
+  saveBoardTimer(board, KEYS.timer, parseMineTimer, storage);
+}
+
+export function saveSudokuState(board: SudokuState, storage?: StorageLike): boolean {
   storage = resolveStorage(storage, "save");
-  if (storage) writePartition(storage, KEYS.sudoku, { board });
+  if (!storage || !writePartition(storage, KEYS.sudoku, { board })) return false;
+  if (board.status !== "playing") removePartition(storage, KEYS.sudokuTimer);
+  return true;
+}
+
+export function saveSudokuTimer(board: BoardTimer & Pick<SudokuState, "status">, storage?: StorageLike): void {
+  if (board.status !== "playing") return;
+  storage = resolveStorage(storage, "save");
+  if (!storage) return;
+  const saved = readPartition(storage, KEYS.sudoku, ({ board }) => {
+    if (!isRecord(board)) return null;
+    const { status } = board;
+    const identity = parseSudokuTimer(board);
+    return identity && (status === "idle" || status === "playing" || status === "won") ? { ...identity, status } : null;
+  });
+  if (saved === undefined || (saved && (saved.status !== "playing" || !sameBoard(saved, board)))) return;
+  saveBoardTimer(board, KEYS.sudokuTimer, parseSudokuTimer, storage);
 }
 
 export function recordBestTime(
   game: GameType, difficulty: Difficulty, elapsedSeconds: number, storage?: StorageLike,
-): { bestTimes: PersistedState["bestTimes"]; improved: boolean } {
+): { bestTimes: PersistedState["bestTimes"]; improved: boolean; saved: boolean } {
   storage = resolveStorage(storage, "save");
-  const latest = storage ? readPartition(storage, KEYS.best, parseBestTimes) : undefined;
-  const bestTimes = latest ?? { minesweeper: {}, sudoku: {} };
-  const previous = bestTimes[game][difficulty];
-  if (!storage || latest === undefined || !isIntegerInRange(elapsedSeconds, 0) || (previous !== undefined && elapsedSeconds >= previous)) {
-    return { bestTimes, improved: false };
+  const bestTimes = storage ? loadBestTimes(storage) : undefined;
+  if (!storage || !bestTimes || !isIntegerInRange(elapsedSeconds, 0)) {
+    return { bestTimes: bestTimes ?? emptyBestTimes(), improved: false, saved: false };
   }
+  const previous = bestTimes[game][difficulty];
+  if (previous !== undefined && elapsedSeconds >= previous) return { bestTimes, improved: false, saved: true };
 
   const updated = { ...bestTimes, [game]: { ...bestTimes[game], [difficulty]: elapsedSeconds } };
   return writePartition(storage, KEYS.best, updated)
-    ? { bestTimes: updated, improved: true } : { bestTimes, improved: false };
+    ? { bestTimes: updated, improved: true, saved: true } : { bestTimes, improved: false, saved: false };
 }
 
 export function savePersistedState(state: PersistedState, storage?: StorageLike): void {
@@ -384,7 +434,12 @@ export function savePersistedState(state: PersistedState, storage?: StorageLike)
     removePartition(storage, KEYS.minesweeper);
     removePartition(storage, KEYS.timer);
   }
-  if (state.sudoku) saveSudokuState(state.sudoku, storage);
-  else removePartition(storage, KEYS.sudoku);
+  if (state.sudoku) {
+    saveSudokuState(state.sudoku, storage);
+    saveSudokuTimer(state.sudoku, storage);
+  } else {
+    removePartition(storage, KEYS.sudoku);
+    removePartition(storage, KEYS.sudokuTimer);
+  }
   writePartition(storage, KEYS.best, state.bestTimes);
 }

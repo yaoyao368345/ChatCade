@@ -171,7 +171,71 @@ body {
 .mine-cell[data-number="7"] { color: light-dark(#202124, #f2f2f4); }
 .mine-cell[data-number="8"] { color: light-dark(#575c64, #b9c2cd); }
 
-.sudoku-placeholder {
-  padding: 16px 4px;
-  text-align: center;
+.sudoku-layout {
+  width: min(100%, 28rem);
+  margin-inline: auto;
+  container-type: inline-size;
+  --sudoku-ink: light-dark(#1248ad, #97bfff);
+  --sudoku-line: color-mix(in srgb, var(--foreground) 60%, var(--card));
 }
+
+.sudoku-board {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  border: 2px solid var(--sudoku-line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--card);
+}
+
+.sudoku-cell {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--border);
+  border-block-end: 1px solid var(--border);
+  background: var(--card);
+  color: var(--sudoku-ink);
+  font: 600 clamp(15px, 5.5cqi, 24px)/1 system-ui, sans-serif;
+  user-select: none;
+}
+
+.sudoku-cell:is([data-col="2"], [data-col="5"]) { border-inline-end: 2px solid var(--sudoku-line); }
+.sudoku-cell:is([data-row="2"], [data-row="5"]) { border-block-end: 2px solid var(--sudoku-line); }
+.sudoku-cell[data-col="8"] { border-inline-end-color: transparent; }
+.sudoku-cell[data-row="8"] { border-block-end-color: transparent; }
+.sudoku-cell[data-given="true"] { color: var(--foreground); font-weight: 800; }
+.sudoku-cell[data-related="true"] { background: color-mix(in srgb, var(--sudoku-ink) 9%, var(--card)); }
+.sudoku-cell[data-match="true"] { background: color-mix(in srgb, var(--sudoku-ink) 22%, var(--card)); }
+.sudoku-cell:is([data-selected="true"], :focus-visible) {
+  outline: 2px solid var(--sudoku-ink);
+  outline-offset: -3px;
+}
+.sudoku-cell[data-conflict="true"] {
+  background: light-dark(#ffd4d9, #672232);
+  color: light-dark(#8b1029, #ffe0e5);
+}
+.sudoku-cell[data-conflict="true"][data-selected="true"] { outline-color: currentColor; }
+
+.sudoku-notes {
+  display: grid;
+  grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: clamp(8px, 3cqi, 13px);
+}
+
+.sudoku-tools, .sudoku-pad {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.sudoku-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sudoku-pad { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.sudoku-tools .btn, .sudoku-pad .btn { min-width: 0; min-height: 36px; padding-inline: 0; }
+.sudoku-tools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--sudoku-ink); }
+.sudoku-pad .btn { font-weight: 700; }

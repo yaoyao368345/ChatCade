@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
+  loadBestTimes,
   loadPersistedState,
+  loadSudokuState,
   recordBestTime,
   saveMinesweeperState,
   saveMinesweeperTimer,
   savePersistedState,
   savePreferences,
   saveSudokuState,
+  saveSudokuTimer,
   type PersistedState,
   type StorageLike,
 } from "../../src/app/storage";
+import { resolveSudokuMove } from "../../src/app/sudokuMove";
 import { createMinesweeperGame, revealCell, toggleFlag } from "../../src/engines/minesweeper";
 import { createSudokuGame, getConflictIndices, redoSudoku, setCellValue, toggleCellNote, undoSudoku } from "../../src/engines/sudoku";
 
@@ -18,6 +22,7 @@ const keys = {
   minesweeper: "chatcade.minesweeper.v1",
   timer: "chatcade.minesweeper.timer.v1",
   sudoku: "chatcade.sudoku.v1",
+  sudokuTimer: "chatcade.sudoku.timer.v1",
   best: "chatcade.best.v1",
 } as const;
 
@@ -168,13 +173,197 @@ describe("persisted state", () => {
   it("clears board and timer partitions when the saved snapshot has no boards", () => {
     savePersistedState(state, storage);
     savePersistedState(defaultState, storage);
-    for (const key of [keys.minesweeper, keys.timer, keys.sudoku]) expect(storage.getItem(key)).toBeNull();
+    for (const key of [keys.minesweeper, keys.timer, keys.sudoku, keys.sudokuTimer]) expect(storage.getItem(key)).toBeNull();
     expect(loadPersistedState(storage)).toEqual(defaultState);
   });
 
   it("writes only the sudoku partition when saving its board", () => {
     saveSudokuState(state.sudoku, storage);
     expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(keys.sudoku, JSON.stringify({ version: 1, board: state.sudoku }));
+  });
+
+  it("reports a Sudoku board write failure without removing the timer or overwriting the save", () => {
+    const saved = state.sudoku;
+    expect(saveSudokuState(saved, storage)).toBe(true);
+    saveSudokuTimer(saved, storage);
+    const timer = storage.getItem(keys.sudokuTimer);
+    const error = new Error("quota exceeded");
+    storage.setItem.mockImplementationOnce(() => { throw error; });
+    expect(saveSudokuState(createSudokuGame(saved.difficulty, saved.seed + 1), storage)).toBe(false);
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`failed to save ${keys.sudoku}`), error);
+    expect(storage.getItem(keys.sudokuTimer)).toBe(timer);
+    expect(loadSudokuState(storage)).toEqual(saved);
+  });
+
+  it("loads the shared best-times partition and reports read errors distinctly", () => {
+    expect(loadBestTimes(storage)).toEqual(defaultState.bestTimes);
+    const { bestTimes } = recordBestTime("sudoku", "easy", 12, storage);
+    expect(loadBestTimes(storage)).toEqual(bestTimes);
+    const error = new Error("best-time read blocked");
+    storage.getItem.mockImplementationOnce(() => { throw error; });
+    expect(loadBestTimes(storage)).toBeUndefined();
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`failed to read ${keys.best}`), error);
+    expect(loadPersistedState(storage).bestTimes).toEqual(bestTimes);
+  });
+
+  it("distinguishes an absent Sudoku save from unavailable storage", () => {
+    expect(loadSudokuState(storage)).toBeNull();
+    vi.stubGlobal("localStorage", undefined);
+    expect(loadSudokuState()).toBeUndefined();
+  });
+
+  it.each([keys.sudoku, keys.sudokuTimer])("blocks moves when reading %s fails", (key) => {
+    savePersistedState(state, storage);
+    storage.setItem.mockClear();
+    const get = storage.getItem.getMockImplementation()!;
+    const fail = new Error("storage access denied");
+    storage.getItem.mockImplementation((name) => {
+      if (name === key) throw fail;
+      return get(name);
+    });
+    const latest = loadSudokuState(storage);
+    expect(latest).toBeUndefined();
+    const move = vi.fn(redoSudoku);
+    const { game, changed } = resolveSudokuMove(state.sudoku, latest, move);
+    expect(game).toBe(state.sudoku);
+    expect(changed).toBe(false);
+    expect(move).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`failed to read ${key}`), fail);
+    expect(loadPersistedState(storage).sudoku).toBeNull();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
+    storage.getItem.mockImplementation(get);
+    expect(loadSudokuState(storage)).toEqual(state.sudoku);
+  });
+
+  it("keeps another panel's finished Sudoku time instead of the stale panel's larger time", () => {
+    const puzzle = createSudokuGame("easy", 61);
+    const index = puzzle.cells.findIndex((cell) => !cell.given);
+    const local = { ...setCellValue(puzzle, index, puzzle.solution[index]), elapsedSeconds: 30 };
+    const won = { ...puzzle.solution.reduce((game, digit, index) => setCellValue(game, index, digit), local), elapsedSeconds: 12 };
+    expect(won.status).toBe("won");
+    saveSudokuState(won, storage);
+    const latest = loadSudokuState(storage);
+    const move = vi.fn(undoSudoku);
+    const { game, changed } = resolveSudokuMove(local, latest, move);
+    expect(game).toBe(latest);
+    expect(game).toMatchObject({ status: "won", elapsedSeconds: 12 });
+    expect(changed).toBe(false);
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("does not carry a stale panel's time into an idle save when editing it", () => {
+    const idle = createSudokuGame("easy", 42);
+    const index = idle.cells.findIndex((cell) => !cell.given);
+    const local = { ...setCellValue(idle, index, idle.solution[index]), elapsedSeconds: 30 };
+    const { game } = resolveSudokuMove(local, idle, (board) => setCellValue(board, index, idle.solution[index]));
+    expect(game.elapsedSeconds).toBe(0);
+  });
+
+  it("replays a stale panel's move against the saved Sudoku board and retains both undo entries", () => {
+    const puzzle = createSudokuGame("easy", 83);
+    saveSudokuState(puzzle, storage);
+    const stalePanel = loadSudokuState(storage)!;
+    const [first, second] = puzzle.cells.flatMap((cell, index) => cell.given ? [] : [index]);
+    const firstMove = setCellValue(puzzle, first, puzzle.solution[first]);
+    saveSudokuState(firstMove, storage);
+    saveSudokuTimer({ ...firstMove, elapsedSeconds: 12 }, storage);
+
+    const update = (move: typeof undoSudoku) => {
+      const { game, changed } = resolveSudokuMove(stalePanel, loadSudokuState(storage), move);
+      expect(changed).toBe(true);
+      saveSudokuState(game, storage);
+      return loadSudokuState(storage)!;
+    };
+    const played = update((game) => setCellValue(game, second, puzzle.solution[second]));
+    expect(played.cells[first].value).toBe(puzzle.solution[first]);
+    expect(played.cells[second].value).toBe(puzzle.solution[second]);
+    expect(played.undoStack).toHaveLength(2);
+    expect(played.elapsedSeconds).toBe(12);
+    const undone = update(undoSudoku);
+    expect(undone.cells[first].value).toBe(puzzle.solution[first]);
+    expect(undone.cells[second].value).toBe(0);
+    expect(update(undoSudoku).cells).toEqual(puzzle.cells);
+  });
+
+  it("adopts a replacement Sudoku board without applying a stale panel's move or writing storage", () => {
+    const stale = state.sudoku;
+    const fresh = createSudokuGame("easy", stale.seed);
+    const playing = toggleCellNote(fresh, fresh.cells.findIndex((cell) => !cell.given), 1);
+    saveSudokuState(playing, storage);
+    saveSudokuTimer({ ...playing, elapsedSeconds: 12 }, storage);
+    storage.setItem.mockClear();
+    const move = vi.fn(undoSudoku);
+    const { game, changed } = resolveSudokuMove(stale, loadSudokuState(storage), move);
+    if (changed) saveSudokuState(game, storage);
+    expect(move).not.toHaveBeenCalled();
+    expect(changed).toBe(false);
+    expect(game).toEqual({ ...playing, elapsedSeconds: 12 });
+    expect(loadPersistedState(storage).sudoku).toEqual(game);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("retains the greater local Sudoku time when the persisted time is behind", () => {
+    const latest = state.sudoku;
+    const local = { ...latest, elapsedSeconds: latest.elapsedSeconds + 3 };
+    const { game, changed } = resolveSudokuMove(local, latest, redoSudoku);
+    expect(changed).toBe(true);
+    expect(game).toEqual(redoSudoku({ ...latest, elapsedSeconds: local.elapsedSeconds }));
+  });
+
+  it("merges a newer Sudoku timer without rewriting the board or history", () => {
+    const board = state.sudoku;
+    savePersistedState(state, storage);
+    const storedBoard = storage.getItem(keys.sudoku);
+    storage.setItem.mockClear();
+    saveSudokuTimer({ ...board, elapsedSeconds: 41 }, storage);
+    saveSudokuTimer({ ...board, elapsedSeconds: 38 }, storage);
+    expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(keys.sudokuTimer, JSON.stringify({
+      version: 1, seed: board.seed, difficulty: board.difficulty, elapsedSeconds: 41,
+    }));
+    expect(storage.getItem(keys.sudoku)).toBe(storedBoard);
+    expect(loadPersistedState(storage)).toEqual({ ...state, sudoku: { ...board, elapsedSeconds: 41 } });
+    saveSudokuState({ ...board, elapsedSeconds: 50 }, storage);
+    expect(loadPersistedState(storage).sudoku?.elapsedSeconds).toBe(50);
+  });
+
+  it.each([{ seed: 55 }, { difficulty: "easy" }] as const)("ignores a Sudoku timer with mismatched identity %j", (identity) => {
+    const board = state.sudoku;
+    saveSudokuState(board, storage);
+    storage.setItem(keys.sudokuTimer, JSON.stringify({
+      version: 1, seed: board.seed, difficulty: board.difficulty, elapsedSeconds: 99, ...identity,
+    }));
+    expect(loadPersistedState(storage).sudoku).toEqual(board);
+  });
+
+  it("keeps the current Sudoku timer when an old panel attempts to save a late tick", () => {
+    const old = state.sudoku;
+    const fresh = createSudokuGame(old.difficulty, old.seed + 1);
+    const current = toggleCellNote(fresh, fresh.cells.findIndex((cell) => !cell.given), 1);
+    saveSudokuState(current, storage);
+    saveSudokuTimer({ ...current, elapsedSeconds: 12 }, storage);
+    storage.setItem.mockClear();
+    saveSudokuTimer({ ...old, elapsedSeconds: 20 }, storage);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadPersistedState(storage).sudoku).toEqual({ ...current, elapsedSeconds: 12 });
+  });
+
+  it.each(["idle", "won"] as const)("clears the Sudoku timer on a %s save and ignores late ticks", (status) => {
+    const puzzle = createSudokuGame("easy", 52);
+    const playing = toggleCellNote(puzzle, puzzle.cells.findIndex((cell) => !cell.given), 1);
+    const board = status === "idle" ? puzzle : puzzle.solution.reduce(
+      (game, digit, index) => setCellValue(game, index, digit), playing,
+    );
+    expect(board.status).toBe(status);
+    saveSudokuTimer({ ...playing, elapsedSeconds: 15 }, storage);
+    saveSudokuState(board, storage);
+    expect(storage.getItem(keys.sudokuTimer)).toBeNull();
+    storage.setItem.mockClear();
+    saveSudokuTimer(board, storage);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    saveSudokuTimer({ ...playing, elapsedSeconds: 20 }, storage);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(loadPersistedState(storage).sudoku).toEqual(board);
   });
 
   it("round-trips both played games, history, elapsed times, choices and records", () => {
@@ -450,6 +639,7 @@ describe("persisted state", () => {
     ["fractional best time", keys.best, JSON.stringify({ version: 1, ...state.bestTimes, sudoku: { hard: 1.5 } })],
     ["non-finite best time", keys.best, JSON.stringify({ version: 1, ...state.bestTimes }).replace('"hard":240', '"hard":1e400')],
     ["invalid best time difficulty", keys.best, JSON.stringify({ version: 1, ...state.bestTimes, sudoku: { expert: 20 } })],
+    ["invalid Sudoku timer", keys.sudokuTimer, JSON.stringify({ version: 1, seed: 42, difficulty: "hard", elapsedSeconds: -1 })],
     ["empty timer", keys.timer, ""],
     ["wrong timer version", keys.timer, JSON.stringify({ version: 2, seed: 42, difficulty: "medium", elapsedSeconds: 21 })],
     ["invalid timer difficulty", keys.timer, JSON.stringify({ version: 1, seed: 42, difficulty: "expert", elapsedSeconds: 21 })],
@@ -471,7 +661,7 @@ describe("persisted state", () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(
       `failed to load ${key}; resetting to defaults`,
     ), expect.any(Error));
-    const removed = key === keys.minesweeper ? [key, keys.timer] : [key];
+    const removed = key === keys.minesweeper ? [key, keys.timer] : key === keys.sudoku ? [key, keys.sudokuTimer] : [key];
     expect(storage.removeItem.mock.calls).toEqual(removed.map((key) => [key]));
     expect(logError.mock.invocationCallOrder[0]).toBeLessThan(storage.removeItem.mock.invocationCallOrder[0]);
     for (const key of removed) expect(storage.getItem(key)).toBeNull();
@@ -531,14 +721,14 @@ describe("recordBestTime", () => {
     const instanceB = loadPersistedState(storage);
     const win = (elapsed: number) => recordBestTime("minesweeper", "easy", elapsed, storage);
     const first = win(28);
-    expect(first).toEqual({ bestTimes: { minesweeper: { easy: 28 }, sudoku: {} }, improved: true });
+    expect(first).toEqual({ bestTimes: { minesweeper: { easy: 28 }, sudoku: {} }, improved: true, saved: true });
     savePreferences({ ...instanceB, activeGame: "sudoku" }, storage);
     expect(loadPersistedState(storage)).toMatchObject({ activeGame: "sudoku", bestTimes: first.bestTimes });
     storage.setItem.mockClear();
-    expect(win(35)).toEqual({ bestTimes: first.bestTimes, improved: false });
-    expect(win(28)).toEqual({ bestTimes: first.bestTimes, improved: false });
+    expect(win(35)).toEqual({ bestTimes: first.bestTimes, improved: false, saved: true });
+    expect(win(28)).toEqual({ bestTimes: first.bestTimes, improved: false, saved: true });
     expect(storage.setItem).not.toHaveBeenCalled();
-    expect(win(20)).toEqual({ bestTimes: { minesweeper: { easy: 20 }, sudoku: {} }, improved: true });
+    expect(win(20)).toEqual({ bestTimes: { minesweeper: { easy: 20 }, sudoku: {} }, improved: true, saved: true });
     expect(loadPersistedState(storage).bestTimes.minesweeper.easy).toBe(20);
   });
 
@@ -547,7 +737,7 @@ describe("recordBestTime", () => {
     const first = recordBestTime("minesweeper", "easy", 12, storage);
     const improved = recordBestTime("minesweeper", "easy", 0, storage);
     expect(first.bestTimes.minesweeper).toEqual({ easy: 12 });
-    expect(improved).toEqual({ bestTimes: { minesweeper: { easy: 0 }, sudoku: {} }, improved: true });
+    expect(improved).toEqual({ bestTimes: { minesweeper: { easy: 0 }, sudoku: {} }, improved: true, saved: true });
     expect(recordBestTime("minesweeper", "easy", 0, storage).improved).toBe(false);
     expect(recordBestTime("minesweeper", "easy", 13, storage).improved).toBe(false);
   });
@@ -561,9 +751,40 @@ describe("recordBestTime", () => {
     expect(loadPersistedState(storage).bestTimes).toEqual(recorded.bestTimes);
   });
 
+  it("reports a best-time write failure and preserves the previous record", () => {
+    const storage = createMemoryStorage();
+    const first = recordBestTime("sudoku", "easy", 20, storage);
+    const error = new Error("best-time write blocked");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      storage.setItem.mockImplementationOnce(() => { throw error; });
+      expect(recordBestTime("sudoku", "easy", 12, storage)).toEqual({ bestTimes: first.bestTimes, improved: false, saved: false });
+      expect(loadBestTimes(storage)).toEqual(first.bestTimes);
+      expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`failed to save ${keys.best}`), error);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("reports a best-time read failure and does not write over the existing record", () => {
+    const storage = createMemoryStorage();
+    const first = recordBestTime("sudoku", "easy", 20, storage);
+    const error = new Error("best-time read blocked");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      storage.setItem.mockClear();
+      storage.getItem.mockImplementationOnce(() => { throw error; });
+      expect(recordBestTime("sudoku", "easy", 12, storage)).toEqual({ bestTimes: defaultState.bestTimes, improved: false, saved: false });
+      expect(storage.setItem).not.toHaveBeenCalled();
+      expect(loadBestTimes(storage)).toEqual(first.bestTimes);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it.each([-1, 1.5, 1e30, Infinity, -Infinity, NaN])("ignores invalid time %s", (seconds) => {
     const storage = createMemoryStorage();
-    expect(recordBestTime("sudoku", "hard", seconds, storage)).toEqual({ bestTimes: defaultState.bestTimes, improved: false });
+    expect(recordBestTime("sudoku", "hard", seconds, storage)).toEqual({ bestTimes: defaultState.bestTimes, improved: false, saved: false });
     expect(storage.setItem).not.toHaveBeenCalled();
   });
 });

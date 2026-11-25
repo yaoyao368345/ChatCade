@@ -51,9 +51,14 @@
     4. 无跨窗口原子锁的 `localStorage` 读写交错下，较慢最佳用时可能覆盖同时写入的较快纪录（`src/app/storage.ts:364-373`）。
     5. 标旗模式下单击已翻开数字格当前返回无操作（按第 1 轮 Review 修复要求阻止标旗模式误触和弦），第 5 轮 Reviewer 提出普通单击已翻开数字格应允许触发和弦（`src/app/components/MinesweeperView.tsx:73-78`）。
 
-- [ ] **T06：数独界面与全键盘/笔记/冲突/撤销重做交互（PRD §3.5, §5）**
+- [!] **T06：数独界面与全键盘/笔记/冲突/撤销重做交互（PRD §3.5, §5）**
   - 目标：实现 `src/app/components/SudokuView.tsx` 并完整接入 `src/app/App.tsx`（清除 T05 临时占位；初始格加粗锁定、玩家格可改擦、填数/笔记模式切换与 `N` 键、行列宫高亮与同数字高亮、实时冲突标红、底部 `1-9` 与擦除虚拟键盘、全交互控件含 `cursor-interaction`、实体键盘 `1-9`/`Backspace`/`Delete`/`0`/方向键/`Cmd/Ctrl+Z`/`Cmd/Ctrl+Shift+Z`/`Ctrl+Y`、计时暂停恢复、判胜锁定与最佳用时、持久化恢复）。
-  - 验收：`pnpm typecheck` 与 `pnpm exec vite build` 通过。
+  - 验收：`pnpm typecheck`、`pnpm exec vite build` 与 204 项单元测试均通过；第 5 轮 Review 仍未通过，按上限标为 `[!]` 后推进。
+  - 未决问题（第 5 轮 Reviewer 提出，均为注入单分区 `localStorage` 读写故障后的极端场景）：
+    1. 数独存档分区读取抛错（`undefined`）时从扫雷切入数独，在内存生成临时新盘而未显示读取失败告警，且后续读错期间落子被丢弃（`src/app/App.tsx:171-189`、`src/app/sudokuMove.ts:17`）。
+    2. 切换数独难度时若棋盘分区写入成功但偏好分区（`chatcade.prefs.v1`）写入失败，刷新后难度选择器与实际棋盘难度不一致（`src/app/App.tsx:189-191,253-255`、`src/app/storage.ts:335-338,359-363`）。
+    3. 本地数独胜局仅最佳用时分区写入失败，若用户在点击重试前刷新页面，重载后 `pendingSudokuBest` 归空导致无法自动补记该胜局缺失的最佳用时（`src/app/App.tsx:26-29,151-157,192`）。
+    4. 跨进程极短时间窗口并发 `localStorage` 读改写（无同步跨进程锁）按 Advisor（节点 b）决策保持同步 RMW 防止面板立即关闭丢步。
 
 - [ ] **T07：stdio MCP Server、构建脚本与协议集成测试（AC-03, AC-04, AC-05）**
   - 目标：依据 `node_modules` 实际 `.d.ts` 实现 `src/server/index.ts`（`serveStdio`、`McpServer`、`OpenAIExtensions`、`registerAppResource` 注册 `ui://chatcade/app` 与 `RESOURCE_MIME_TYPE`、`registerAppTool` 注册 `chatcade.open` 含 `thread`+`global` entrypoints 与 zod schema，支持 `{}` 与带参返回 `structuredContent`；`fileURLToPath(import.meta.url)` + `node:path` 读取同目录 `app.html`；禁用 `console.log`，日志走 `console.error`）、`scripts/build.mjs`（构建 `dist/app.html` 并清理旧 `dist/index.html`，以 `esbuild` `target: "node22"` 打包 `dist/server.js`，并按资源加载语法校验 `dist/app.html` 零外部 `http://`/`https://` 引用）、`tests/integration/mcp-server.test.ts`（`spawn(process.execPath, ...)` 真实 `stdio` JSON-RPC 集成测试，兼容 `\r\n` 并确保子进程清理，校验 `initialize`、`tools/list`、`tools/call`、`resources/read`、`stdout` 纯净度及 `dist/app.html` 自包含性）。
