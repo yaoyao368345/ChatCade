@@ -60,9 +60,13 @@
     3. 本地数独胜局仅最佳用时分区写入失败，若用户在点击重试前刷新页面，重载后 `pendingSudokuBest` 归空导致无法自动补记该胜局缺失的最佳用时（`src/app/App.tsx:26-29,151-157,192`）。
     4. 跨进程极短时间窗口并发 `localStorage` 读改写（无同步跨进程锁）按 Advisor（节点 b）决策保持同步 RMW 防止面板立即关闭丢步。
 
-- [ ] **T07：stdio MCP Server、构建脚本与协议集成测试（AC-03, AC-04, AC-05）**
+- [!] **T07：stdio MCP Server、构建脚本与协议集成测试（AC-03, AC-04, AC-05）**
   - 目标：依据 `node_modules` 实际 `.d.ts` 实现 `src/server/index.ts`（`serveStdio`、`McpServer`、`OpenAIExtensions`、`registerAppResource` 注册 `ui://chatcade/app` 与 `RESOURCE_MIME_TYPE`、`registerAppTool` 注册 `chatcade.open` 含 `thread`+`global` entrypoints 与 zod schema，支持 `{}` 与带参返回 `structuredContent`；`fileURLToPath(import.meta.url)` + `node:path` 读取同目录 `app.html`；禁用 `console.log`，日志走 `console.error`）、`scripts/build.mjs`（构建 `dist/app.html` 并清理旧 `dist/index.html`，以 `esbuild` `target: "node22"` 打包 `dist/server.js`，并按资源加载语法校验 `dist/app.html` 零外部 `http://`/`https://` 引用）、`tests/integration/mcp-server.test.ts`（`spawn(process.execPath, ...)` 真实 `stdio` JSON-RPC 集成测试，兼容 `\r\n` 并确保子进程清理，校验 `initialize`、`tools/list`、`tools/call`、`resources/read`、`stdout` 纯净度及 `dist/app.html` 自包含性）。
-  - 验收：`pnpm typecheck && pnpm build && pnpm test` 全部通过。
+  - 验收：`pnpm typecheck && pnpm build && pnpm test`（269 项测试）全部通过，AC-03 / AC-04 零缺陷；第 5 轮 Review 因 `assertSelfContained` 对合成 `<script type="importmap">` 静态边界未过审，按上限标为 `[!]` 后推进。
+  - 未决问题（第 5 轮 Reviewer 提出，均针对 `scripts/build.mjs` 静态校验器对合成 `importmap` 样例的处理，实际构建产物 `dist/app.html` 本身不含 `importmap` 且已通过自包含校验）：
+    1. 立即执行 `import()` 位于后置 `<script type="importmap">` 之前时，静态校验器未按文档先后顺序限制生效映射（`scripts/build.mjs:135-136,158-161`）。
+    2. `importmap` 映射到 `data:text/javascript,...` 内联模块时，未递归检查该 `data:` 模块正文内部的静态外部依赖（`scripts/build.mjs:92-101,158-161`）。
+    3. `importmap` 前缀别名（如 `"inline/": "data:text/javascript,0/"`）仅做字符串前缀匹配，未校验拼接后缀后的 `URL.canParse` 可解析性（`scripts/build.mjs:158-160`、`tests/integration/mcp-server.test.ts:277-281`）。
 
 - [ ] **T08：Playwright 端到端与响应式布局测试（AC-06, AC-07, AC-08）**
   - 目标：实现 `tests/e2e/chatcade.spec.ts`，通过本地静态/预览服务测试 `dist/app.html`，覆盖扫雷端到端交互（翻格、标旗、模式切换、新局、刷新恢复）、数独端到端交互（填数、笔记模式、冲突标红、撤销、刷新恢复）、`320px` 与 `360px` 窄屏及宽屏（含扫雷高级）无外层水平溢出断言，以及 `page.on("request")` 零外网请求断言。
