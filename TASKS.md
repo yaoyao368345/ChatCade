@@ -33,7 +33,7 @@
   - 目标：实现 `src/engines/minesweeper.ts`（零 DOM/React 依赖：Easy 9×9/10、Medium 16×16/40、Hard 16×30/99；首击安全 8 邻域无雷；BFS 泛洪展开；标旗保护；和弦快开与标错判负；剩余雷数支持负数；胜负判定自动标雷/展示踩中雷与错旗；支持确定性随机种子以便测试）及 `tests/unit/minesweeper.test.ts`。
   - 验收：`pnpm typecheck` 与 `vitest run tests/unit/minesweeper.test.ts` 全部通过。
 
-- [ ] **T03：数独纯逻辑引擎与单元测试（AC-02）**
+- [x] **T03：数独纯逻辑引擎与单元测试（AC-02）**
   - 目标：实现 `src/engines/sudoku.ts`（零 DOM/React 依赖：Easy/Medium/Hard 三档；支持确定性 seed 动态生成终盘并挖空；位掩码 + MRV 回溯计数求解器严格校验唯一解且毫秒级完成；格态区分 given/player；填数与候选数笔记模式；填数自动清理同行/列/3×3 宫笔记；实时冲突检测；纯 JSON 完整撤销/重做栈且单步原子恢复笔记；判胜）及 `tests/unit/sudoku.test.ts`。
   - 验收：`pnpm typecheck` 与 `vitest run tests/unit/sudoku.test.ts` 全部通过。
 
