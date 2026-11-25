@@ -37,7 +37,7 @@
   - 目标：实现 `src/engines/sudoku.ts`（零 DOM/React 依赖：Easy/Medium/Hard 三档；支持确定性 seed 动态生成终盘并挖空；位掩码 + MRV 回溯计数求解器严格校验唯一解且毫秒级完成；格态区分 given/player；填数与候选数笔记模式；填数自动清理同行/列/3×3 宫笔记；实时冲突检测；纯 JSON 完整撤销/重做栈且单步原子恢复笔记；判胜）及 `tests/unit/sudoku.test.ts`。
   - 验收：`pnpm typecheck` 与 `vitest run tests/unit/sudoku.test.ts` 全部通过。
 
-- [ ] **T04：本地持久化模块与单元测试（PRD §3.4）**
+- [x] **T04：本地持久化模块与单元测试（PRD §3.4）**
   - 目标：实现 `src/app/storage.ts`（版本化 `localStorage` 存储上次游戏与难度、扫雷棋局与各难度最佳用时、数独棋局含笔记与撤销/重做栈及各难度最佳用时；支持可选注入 `Storage` 对象；数据损坏/非法/版本不匹配时通过 `console.error` 显式报错并重置为干净初始态）及 `tests/unit/storage.test.ts`。
   - 验收：`pnpm typecheck` 与 `vitest run tests/unit/storage.test.ts` 全部通过。
 

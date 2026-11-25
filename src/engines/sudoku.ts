@@ -26,7 +26,7 @@ export type SudokuState = {
 const SIZE = 9;
 const CELL_COUNT = SIZE * SIZE;
 const ALL_DIGITS = (1 << SIZE) - 1;
-const EMPTY_COUNTS: Record<SudokuDifficulty, number> = { easy: 38, medium: 48, hard: 55 };
+export const SUDOKU_EMPTY_COUNTS: Readonly<Record<SudokuDifficulty, number>> = { easy: 38, medium: 48, hard: 55 };
 const POSITIONS = Array.from({ length: CELL_COUNT }, (_, index) => {
   const row = Math.floor(index / SIZE);
   const col = index % SIZE;
@@ -140,7 +140,7 @@ export function createSudokuGame(
   if (!Number.isFinite(seed)) throw new RangeError("Sudoku seed must be finite");
   seed = Math.trunc(seed) || 0;
   const random = createRandom(seed);
-  const target = EMPTY_COUNTS[difficulty];
+  const target = SUDOKU_EMPTY_COUNTS[difficulty];
   if (!Number.isInteger(target)) throw new RangeError("Unknown Sudoku difficulty");
   const blank = Array<number>(CELL_COUNT).fill(0);
   while (true) {
