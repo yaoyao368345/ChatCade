@@ -68,7 +68,7 @@
     2. `importmap` 映射到 `data:text/javascript,...` 内联模块时，未递归检查该 `data:` 模块正文内部的静态外部依赖（`scripts/build.mjs:92-101,158-161`）。
     3. `importmap` 前缀别名（如 `"inline/": "data:text/javascript,0/"`）仅做字符串前缀匹配，未校验拼接后缀后的 `URL.canParse` 可解析性（`scripts/build.mjs:158-160`、`tests/integration/mcp-server.test.ts:277-281`）。
 
-- [ ] **T08：Playwright 端到端与响应式布局测试（AC-06, AC-07, AC-08）**
+- [x] **T08：Playwright 端到端与响应式布局测试（AC-06, AC-07, AC-08）**
   - 目标：实现 `tests/e2e/chatcade.spec.ts`，通过本地静态/预览服务测试 `dist/app.html`，覆盖扫雷端到端交互（翻格、标旗、模式切换、新局、刷新恢复）、数独端到端交互（填数、笔记模式、冲突标红、撤销、刷新恢复）、`320px` 与 `360px` 窄屏及宽屏（含扫雷高级）无外层水平溢出断言，以及 `page.on("request")` 零外网请求断言。
   - 验收：`pnpm test:e2e` 全部通过。
 
