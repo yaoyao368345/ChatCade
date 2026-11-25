@@ -1,16 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
-  createDefaultPersistedState,
   loadPersistedState,
+  recordBestTime,
+  saveMinesweeperState,
+  saveMinesweeperTimer,
   savePersistedState,
-  updateBestTime,
+  savePreferences,
+  saveSudokuState,
   type PersistedState,
   type StorageLike,
 } from "../../src/app/storage";
 import { createMinesweeperGame, revealCell, toggleFlag } from "../../src/engines/minesweeper";
 import { createSudokuGame, getConflictIndices, redoSudoku, setCellValue, toggleCellNote, undoSudoku } from "../../src/engines/sudoku";
 
-const key = "chatcade.state.v1";
+const keys = {
+  prefs: "chatcade.prefs.v1",
+  minesweeper: "chatcade.minesweeper.v1",
+  timer: "chatcade.minesweeper.timer.v1",
+  sudoku: "chatcade.sudoku.v1",
+  best: "chatcade.best.v1",
+} as const;
 
 function createMemoryStorage() {
   const data = new Map<string, string>();
@@ -31,7 +40,7 @@ function createPlayedState() {
   const noted = toggleCellNote(puzzle, index, digit);
   const sudoku = { ...undoSudoku(setCellValue(noted, index, digit)), elapsedSeconds: 29 };
   const state = {
-    ...createDefaultPersistedState(),
+    version: 1,
     activeGame: "sudoku",
     minesweeperDifficulty: "medium",
     sudokuDifficulty: "hard",
@@ -76,9 +85,101 @@ describe("persisted state", () => {
     expect(logError).not.toHaveBeenCalled();
   });
 
+  it("changes only preferences when an old instance switches tabs", () => {
+    const idle = createMinesweeperGame("medium", 42);
+    savePreferences({ ...defaultState, minesweeperDifficulty: "medium" }, storage);
+    saveMinesweeperState(idle, storage);
+    const stale = loadPersistedState(storage);
+    expect(stale.minesweeper?.status).toBe("idle");
+
+    const playing = revealCell(idle, 0, 0);
+    const revealedCount = playing.cells.filter((cell) => cell.revealed).length;
+    expect(revealedCount).toBeGreaterThan(1);
+    saveMinesweeperState(playing, storage);
+    saveMinesweeperTimer({ ...playing, elapsedSeconds: 12 }, storage);
+    storage.setItem.mockClear();
+    savePreferences({ ...stale, activeGame: "sudoku" }, storage);
+
+    const loaded = loadPersistedState(storage);
+    expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(keys.prefs, JSON.stringify({
+      version: 1, activeGame: "sudoku", minesweeperDifficulty: "medium", sudokuDifficulty: "easy",
+    }));
+    expect(loaded.activeGame).toBe("sudoku");
+    expect(loaded.minesweeper).toEqual({ ...playing, elapsedSeconds: 12 });
+    expect(loaded.minesweeper?.cells.filter((cell) => cell.revealed)).toHaveLength(revealedCount);
+  });
+
+  it("persists an explicit flag synchronously before returning", () => {
+    const board = toggleFlag(createMinesweeperGame("easy", 42), 0, 1);
+    saveMinesweeperState(board, storage);
+    expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(keys.minesweeper, JSON.stringify({ version: 1, board }));
+    expect(loadPersistedState(storage).minesweeper?.cells[1].flagged).toBe(true);
+  });
+
+  it.each(["flag", "restart", "new playing board"])("keeps a player %s between a timer read and write", (action) => {
+    const board = state.minesweeper;
+    saveMinesweeperState(board, storage);
+    saveMinesweeperTimer(board, storage);
+    const newBoard = createMinesweeperGame(board.difficulty, board.seed + 1);
+    const playerBoard = action === "flag"
+      ? { ...toggleFlag(board, flagged.row, flagged.col), elapsedSeconds: 25 }
+      : action === "restart" ? newBoard : revealCell(newBoard, 0, 0);
+    const get = storage.getItem.getMockImplementation()!;
+    storage.getItem.mockImplementationOnce((key) => {
+      const raw = get(key);
+      saveMinesweeperState(playerBoard, storage);
+      return raw;
+    });
+    storage.setItem.mockClear();
+    saveMinesweeperTimer({ ...board, elapsedSeconds: 20 }, storage);
+    expect(storage.setItem.mock.calls.map(([key]) => key)).toEqual([keys.minesweeper, keys.timer]);
+    expect(loadPersistedState(storage).minesweeper).toEqual(playerBoard);
+  });
+
+  it("merges only a matching, higher timer and preserves it through flag saves", () => {
+    const board = state.minesweeper;
+    saveMinesweeperState(board, storage);
+    saveMinesweeperTimer({ ...board, elapsedSeconds: 23 }, storage);
+    expect(storage.setItem).toHaveBeenLastCalledWith(keys.timer, JSON.stringify({
+      version: 1, seed: board.seed, difficulty: board.difficulty, elapsedSeconds: 23,
+    }));
+    const flaggedBoard = toggleFlag(board, flagged.row, flagged.col);
+    saveMinesweeperState(flaggedBoard, storage);
+    saveMinesweeperTimer({ ...board, elapsedSeconds: 19 }, storage);
+    expect(loadPersistedState(storage).minesweeper).toEqual({ ...flaggedBoard, elapsedSeconds: 23 });
+    saveMinesweeperTimer({ ...board, difficulty: "hard", elapsedSeconds: 99 }, storage);
+    expect(loadPersistedState(storage).minesweeper).toEqual(flaggedBoard);
+  });
+
+  it("clears the timer on a finished board and ignores a late timer write", () => {
+    const board = state.minesweeper;
+    saveMinesweeperTimer({ ...board, elapsedSeconds: 25 }, storage);
+    const mine = board.cells.find((cell) => cell.isMine && !cell.flagged)!;
+    const lost = revealCell(board, mine.row, mine.col);
+    saveMinesweeperState(lost, storage);
+    expect(storage.getItem(keys.timer)).toBeNull();
+    storage.setItem.mockClear();
+    saveMinesweeperTimer(lost, storage);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    saveMinesweeperTimer({ ...board, elapsedSeconds: 25 }, storage);
+    expect(loadPersistedState(storage).minesweeper).toEqual(lost);
+  });
+
+  it("clears board and timer partitions when the saved snapshot has no boards", () => {
+    savePersistedState(state, storage);
+    savePersistedState(defaultState, storage);
+    for (const key of [keys.minesweeper, keys.timer, keys.sudoku]) expect(storage.getItem(key)).toBeNull();
+    expect(loadPersistedState(storage)).toEqual(defaultState);
+  });
+
+  it("writes only the sudoku partition when saving its board", () => {
+    saveSudokuState(state.sudoku, storage);
+    expect(storage.setItem).toHaveBeenCalledExactlyOnceWith(keys.sudoku, JSON.stringify({ version: 1, board: state.sudoku }));
+  });
+
   it("round-trips both played games, history, elapsed times, choices and records", () => {
     savePersistedState(state, storage);
-    expect(storage.setItem).toHaveBeenCalledWith(key, JSON.stringify(state));
+    expect(storage.setItem.mock.calls.map(([key]) => key)).toEqual(Object.values(keys));
     const loaded = loadPersistedState(storage);
     expect(loaded).toEqual(state);
     if (!loaded.minesweeper || !loaded.sudoku) throw new Error("Expected both games to be restored");
@@ -253,117 +354,139 @@ describe("persisted state", () => {
   });
 
   it.each([
-    ["empty string", ""],
-    ["broken JSON", "{"],
-    ["non-object", "null"],
-    ["array at the root", "[]"],
-    ["wrong version", JSON.stringify({ ...state, version: 99 })],
-    ["invalid game", JSON.stringify({ ...state, activeGame: "chess" })],
-    ["invalid difficulty", JSON.stringify({ ...state, minesweeperDifficulty: "toString" })],
-    ["wrong minesweeper dimensions", JSON.stringify({ ...state, minesweeper: { ...minesweeper, rows: 9 } })],
-    ["wrong minesweeper cell count", JSON.stringify({ ...state, minesweeper: { ...minesweeper, cells: minesweeper.cells.slice(1) } })],
-    ["invalid minesweeper cell", JSON.stringify({ ...state, minesweeper: {
+    ["empty string", keys.prefs, ""],
+    ["broken JSON", keys.prefs, "{"],
+    ["non-object", keys.prefs, "null"],
+    ["array at the root", keys.prefs, "[]"],
+    ["wrong version", keys.prefs, JSON.stringify({ version: 99, activeGame: "sudoku", minesweeperDifficulty: "medium", sudokuDifficulty: "hard" })],
+    ["invalid game", keys.prefs, JSON.stringify({ version: 1, activeGame: "chess", minesweeperDifficulty: "medium", sudokuDifficulty: "hard" })],
+    ["invalid difficulty", keys.prefs, JSON.stringify({ version: 1, activeGame: "sudoku", minesweeperDifficulty: "toString", sudokuDifficulty: "hard" })],
+    ["wrong minesweeper dimensions", keys.minesweeper, JSON.stringify({ version: 1, board: { ...minesweeper, rows: 9 } })],
+    ["wrong minesweeper cell count", keys.minesweeper, JSON.stringify({ version: 1, board: { ...minesweeper, cells: minesweeper.cells.slice(1) } })],
+    ["invalid minesweeper cell", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...minesweeper, cells: [{ ...minesweeper.cells[0], exploded: "yes" }, ...minesweeper.cells.slice(1)],
     } })],
-    ["impossible corner mine count", JSON.stringify({ ...state, minesweeper: {
+    ["impossible corner mine count", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...minesweeper, cells: [{ ...minesweeper.cells[0], adjacentMines: 8 }, ...minesweeper.cells.slice(1)],
     } })],
-    ["won minesweeper with unrevealed safe cells", JSON.stringify({ ...state, minesweeper: { ...minesweeper, status: "won" } })],
-    ["idle minesweeper with a revealed cell", JSON.stringify({ ...state, minesweeper: {
+    ["won minesweeper with unrevealed safe cells", keys.minesweeper, JSON.stringify({ version: 1, board: { ...minesweeper, status: "won" } })],
+    ["idle minesweeper with a revealed cell", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...idleMinesweeper, cells: [{ ...idleMinesweeper.cells[0], revealed: true }, ...idleMinesweeper.cells.slice(1)],
     } })],
-    ["idle minesweeper with elapsed time", JSON.stringify({ ...state, minesweeper: { ...idleMinesweeper, elapsedSeconds: 15 } })],
-    ["playing minesweeper with no revealed zero", JSON.stringify({ ...state, minesweeper: {
+    ["idle minesweeper with elapsed time", keys.minesweeper, JSON.stringify({ version: 1, board: { ...idleMinesweeper, elapsedSeconds: 15 } })],
+    ["playing minesweeper with no revealed zero", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...minesweeper, cells: minesweeper.cells.map((cell) => ({ ...cell, revealed: false })),
     } })],
-    ["lost minesweeper with two exploded mines", JSON.stringify({ ...state, minesweeper: {
+    ["lost minesweeper with two exploded mines", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...lostMinesweeper, cells: lostMinesweeper.cells.map((cell, i) => i === otherMineIndex ? { ...cell, exploded: true } : cell),
     } })],
-    ["lost minesweeper with a flagged exploded mine", JSON.stringify({ ...state, minesweeper: {
+    ["lost minesweeper with a flagged exploded mine", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...lostMinesweeper, cells: lostMinesweeper.cells.map((cell) => cell.exploded ? { ...cell, flagged: true } : cell),
     } })],
-    ["lost minesweeper with every safe cell revealed", JSON.stringify({ ...state, minesweeper: {
+    ["lost minesweeper with every safe cell revealed", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...lostMinesweeper, cells: lostMinesweeper.cells.map((cell) => cell.isMine
         ? cell : { ...cell, revealed: true, flagged: false, wrongFlag: false }),
     } })],
-    ["lost minesweeper with no exploded mine", JSON.stringify({ ...state, minesweeper: {
+    ["lost minesweeper with no exploded mine", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...minesweeper, status: "lost", cells: minesweeper.cells.map((cell) => cell.isMine ? { ...cell, revealed: true } : cell),
     } })],
-    ["playing minesweeper with a revealed mine", JSON.stringify({ ...state, minesweeper: {
+    ["playing minesweeper with a revealed mine", keys.minesweeper, JSON.stringify({ version: 1, board: {
       ...minesweeper, cells: minesweeper.cells.map((cell) => cell.isMine ? { ...cell, revealed: true } : cell),
     } })],
-    ["easy sudoku mislabeled hard", JSON.stringify({ ...state, sudoku: { ...easySudoku, difficulty: "hard" } })],
-    ["two independent sudoku fills merged into one history entry", JSON.stringify({ ...state, sudoku: {
+    ["easy sudoku mislabeled hard", keys.sudoku, JSON.stringify({ version: 1, board: { ...easySudoku, difficulty: "hard" } })],
+    ["two independent sudoku fills merged into one history entry", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...independentFills, undoStack: [{ changes: independentFills.undoStack.flatMap((entry) => entry.changes) }],
     } })],
-    ["sudoku with only the winning move in redo history", JSON.stringify({ ...state, sudoku: {
+    ["sudoku with only the winning move in redo history", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...almostSolved, redoStack: [finish],
     } })],
-    ["sudoku redo edits after the winning move", JSON.stringify({ ...state, sudoku: {
+    ["sudoku redo edits after the winning move", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...almostSolved, redoStack: [eraseAfterWin, finish],
     } })],
-    ["wrong sudoku cell count", JSON.stringify({ ...state, sudoku: { ...sudoku, cells: sudoku.cells.slice(1) } })],
-    ["idle sudoku with elapsed time", JSON.stringify({ ...state, sudoku: { ...idleSudoku, elapsedSeconds: 15 } })],
-    ["playing sudoku with truncated undo history", JSON.stringify({ ...state, sudoku: {
+    ["wrong sudoku cell count", keys.sudoku, JSON.stringify({ version: 1, board: { ...sudoku, cells: sudoku.cells.slice(1) } })],
+    ["idle sudoku with elapsed time", keys.sudoku, JSON.stringify({ version: 1, board: { ...idleSudoku, elapsedSeconds: 15 } })],
+    ["playing sudoku with truncated undo history", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...twoNoteSudoku, undoStack: twoNoteSudoku.undoStack.slice(1),
     } })],
-    ["playing sudoku with both history stacks empty", JSON.stringify({ ...state, sudoku: { ...idleSudoku, status: "playing" } })],
-    ["won sudoku with redo history", JSON.stringify({ ...state, sudoku: {
+    ["playing sudoku with both history stacks empty", keys.sudoku, JSON.stringify({ version: 1, board: { ...idleSudoku, status: "playing" } })],
+    ["won sudoku with redo history", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...solvedSudoku, redoStack: [{ changes: [{
         index, before: solvedSudoku.cells[index], after: { ...solvedSudoku.cells[index], value: 0 },
       }] }],
     } })],
-    ["sudoku undo history containing a no-op", JSON.stringify({ ...state, sudoku: {
+    ["sudoku undo history containing a no-op", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, undoStack: [...sudoku.undoStack, { changes: [{
         index, before: sudoku.cells[index], after: { ...sudoku.cells[index] },
       }] }],
     } })],
-    ["invalid sudoku notes", JSON.stringify({ ...state, sudoku: {
+    ["invalid sudoku notes", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, cells: sudoku.cells.map((cell, i) => i === index ? { ...cell, notes: [10] } : cell),
     } })],
-    ["invalid sudoku solution", JSON.stringify({ ...state, sudoku: { ...sudoku, solution: Array(81).fill(1) } })],
-    ["unsorted sudoku notes", JSON.stringify({ ...state, sudoku: {
+    ["invalid sudoku solution", keys.sudoku, JSON.stringify({ version: 1, board: { ...sudoku, solution: Array(81).fill(1) } })],
+    ["unsorted sudoku notes", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, cells: sudoku.cells.map((cell, i) => i === index ? { ...cell, notes: [2, 1] } : cell),
       undoStack: [], redoStack: [],
     } })],
-    ["won sudoku with empty cells", JSON.stringify({ ...state, sudoku: { ...sudoku, status: "won" } })],
-    ["solved sudoku labeled playing", JSON.stringify({ ...state, sudoku: { ...solvedSudoku, status: "playing" } })],
-    ["idle sudoku with player notes and history", JSON.stringify({ ...state, sudoku: { ...sudoku, status: "idle" } })],
-    ["sudoku with no givens and multiple solutions", JSON.stringify({ ...state, sudoku: {
+    ["won sudoku with empty cells", keys.sudoku, JSON.stringify({ version: 1, board: { ...sudoku, status: "won" } })],
+    ["solved sudoku labeled playing", keys.sudoku, JSON.stringify({ version: 1, board: { ...solvedSudoku, status: "playing" } })],
+    ["idle sudoku with player notes and history", keys.sudoku, JSON.stringify({ version: 1, board: { ...sudoku, status: "idle" } })],
+    ["sudoku with no givens and multiple solutions", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, cells: sudoku.cells.map(() => ({ value: 0, given: false, notes: [] })), undoStack: [], redoStack: [],
     } })],
-    ["disconnected sudoku undo stack", JSON.stringify({ ...state, sudoku: {
+    ["disconnected sudoku undo stack", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, undoStack: [{ changes: [{ ...undoChange, after: { ...undoChange.after, notes: [digit % 9 + 1] } }] }],
     } })],
-    ["disconnected sudoku redo stack", JSON.stringify({ ...state, sudoku: {
+    ["disconnected sudoku redo stack", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, redoStack: [{ changes: [{ ...redoChange, before: { ...redoChange.before, notes: [] } }] }],
     } })],
-    ["invalid undo stack", JSON.stringify({ ...state, sudoku: {
+    ["invalid undo stack", keys.sudoku, JSON.stringify({ version: 1, board: {
       ...sudoku, undoStack: [{ changes: [{ ...sudoku.undoStack[0].changes[0], index: 81 }] }],
     } })],
-    ["invalid redo stack", JSON.stringify({ ...state, sudoku: { ...sudoku, redoStack: {} } })],
-    ["unsafe minesweeper elapsed time", JSON.stringify({ ...state, minesweeper: { ...minesweeper, elapsedSeconds: 1e30 } })],
-    ["unsafe sudoku elapsed time", JSON.stringify({ ...state, sudoku: { ...sudoku, elapsedSeconds: 1e30 } })],
-    ["unsafe best time", JSON.stringify({ ...state, bestTimes: { ...state.bestTimes, sudoku: { hard: 1e30 } } })],
-    ["negative best time", JSON.stringify({ ...state, bestTimes: { ...state.bestTimes, sudoku: { hard: -1 } } })],
-    ["fractional best time", JSON.stringify({ ...state, bestTimes: { ...state.bestTimes, sudoku: { hard: 1.5 } } })],
-    ["non-finite best time", JSON.stringify(state).replace('"hard":240', '"hard":1e400')],
-    ["invalid best time difficulty", JSON.stringify({ ...state, bestTimes: { ...state.bestTimes, sudoku: { expert: 20 } } })],
-  ])("logs and clears %s before returning defaults", (_label, raw) => {
+    ["invalid redo stack", keys.sudoku, JSON.stringify({ version: 1, board: { ...sudoku, redoStack: {} } })],
+    ["unsafe minesweeper elapsed time", keys.minesweeper, JSON.stringify({ version: 1, board: { ...minesweeper, elapsedSeconds: 1e30 } })],
+    ["unsafe sudoku elapsed time", keys.sudoku, JSON.stringify({ version: 1, board: { ...sudoku, elapsedSeconds: 1e30 } })],
+    ["unsafe best time", keys.best, JSON.stringify({ version: 1, ...state.bestTimes, sudoku: { hard: 1e30 } })],
+    ["negative best time", keys.best, JSON.stringify({ version: 1, ...state.bestTimes, sudoku: { hard: -1 } })],
+    ["fractional best time", keys.best, JSON.stringify({ version: 1, ...state.bestTimes, sudoku: { hard: 1.5 } })],
+    ["non-finite best time", keys.best, JSON.stringify({ version: 1, ...state.bestTimes }).replace('"hard":240', '"hard":1e400')],
+    ["invalid best time difficulty", keys.best, JSON.stringify({ version: 1, ...state.bestTimes, sudoku: { expert: 20 } })],
+    ["empty timer", keys.timer, ""],
+    ["wrong timer version", keys.timer, JSON.stringify({ version: 2, seed: 42, difficulty: "medium", elapsedSeconds: 21 })],
+    ["invalid timer difficulty", keys.timer, JSON.stringify({ version: 1, seed: 42, difficulty: "expert", elapsedSeconds: 21 })],
+    ["invalid timer seed", keys.timer, JSON.stringify({ version: 1, seed: "42", difficulty: "medium", elapsedSeconds: 21 })],
+    ["unsafe timer elapsed time", keys.timer, JSON.stringify({ version: 1, seed: 42, difficulty: "medium", elapsedSeconds: 1e30 })],
+  ])("logs and clears %s without resetting unrelated partitions", (_label, key, raw) => {
+    savePersistedState(state, storage);
     storage.setItem(key, raw);
-    expect(loadPersistedState(storage)).toEqual(defaultState);
-    expect(logError).toHaveBeenCalledTimes(1);
-    expect(logError).toHaveBeenCalledWith(expect.stringContaining("resetting to defaults"), expect.any(Error));
-    expect(storage.removeItem).toHaveBeenCalledExactlyOnceWith(key);
+    const expected: PersistedState = { ...state };
+    if (key === keys.prefs) {
+      expected.activeGame = defaultState.activeGame;
+      expected.minesweeperDifficulty = defaultState.minesweeperDifficulty;
+      expected.sudokuDifficulty = defaultState.sudokuDifficulty;
+    }
+    if (key === keys.minesweeper) expected.minesweeper = null;
+    if (key === keys.sudoku) expected.sudoku = null;
+    if (key === keys.best) expected.bestTimes = defaultState.bestTimes;
+    expect(loadPersistedState(storage)).toEqual(expected);
+    expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(
+      `failed to load ${key}; resetting to defaults`,
+    ), expect.any(Error));
+    const removed = key === keys.minesweeper ? [key, keys.timer] : [key];
+    expect(storage.removeItem.mock.calls).toEqual(removed.map((key) => [key]));
     expect(logError.mock.invocationCallOrder[0]).toBeLessThan(storage.removeItem.mock.invocationCallOrder[0]);
-    expect(storage.getItem(key)).toBeNull();
+    for (const key of removed) expect(storage.getItem(key)).toBeNull();
   });
 
   it("preserves a valid save when getItem fails once and restores it on retry", () => {
     savePersistedState(state, storage);
     const failure = new Error("storage access denied");
-    storage.getItem.mockImplementationOnce(() => { throw failure; });
-    expect(loadPersistedState(storage)).toEqual(defaultState);
+    const get = storage.getItem.getMockImplementation()!;
+    storage.getItem.mockImplementation((key) => {
+      if (key !== keys.minesweeper) return get(key);
+      storage.getItem.mockImplementation(get);
+      throw failure;
+    });
+    expect(loadPersistedState(storage)).toEqual({ ...state, minesweeper: null });
     expect(logError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("failed to read"), failure);
     expect(storage.removeItem).not.toHaveBeenCalled();
     expect(loadPersistedState(storage)).toEqual(state);
@@ -384,13 +507,13 @@ describe("persisted state", () => {
   });
 
   it("reports a cleanup failure separately and still returns defaults", () => {
-    storage.setItem(key, "{");
+    storage.setItem(keys.prefs, "{");
     const failure = new Error("storage removal denied");
     storage.removeItem.mockImplementationOnce(() => { throw failure; });
     expect(loadPersistedState(storage)).toEqual(defaultState);
     expect(logError).toHaveBeenCalledTimes(2);
     expect(logError).toHaveBeenNthCalledWith(2, expect.stringContaining("failed to remove"), failure);
-    expect(storage.getItem(key)).toBe("{");
+    expect(storage.getItem(keys.prefs)).toBe("{");
   });
 
   it("logs a write failure without throwing", () => {
@@ -402,30 +525,45 @@ describe("persisted state", () => {
   });
 });
 
-describe("updateBestTime", () => {
-  it("records and improves a time without mutating earlier states", () => {
-    const original = createDefaultPersistedState();
-    const first = updateBestTime(original, "minesweeper", "easy", 12);
-    const improved = updateBestTime(first, "minesweeper", "easy", 0);
-    expect(original).toEqual(defaultState);
+describe("recordBestTime", () => {
+  it("preserves another instance's record on a tab switch and compares against the newest value", () => {
+    const storage = createMemoryStorage();
+    const instanceB = loadPersistedState(storage);
+    const win = (elapsed: number) => recordBestTime("minesweeper", "easy", elapsed, storage);
+    const first = win(28);
+    expect(first).toEqual({ bestTimes: { minesweeper: { easy: 28 }, sudoku: {} }, improved: true });
+    savePreferences({ ...instanceB, activeGame: "sudoku" }, storage);
+    expect(loadPersistedState(storage)).toMatchObject({ activeGame: "sudoku", bestTimes: first.bestTimes });
+    storage.setItem.mockClear();
+    expect(win(35)).toEqual({ bestTimes: first.bestTimes, improved: false });
+    expect(win(28)).toEqual({ bestTimes: first.bestTimes, improved: false });
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(win(20)).toEqual({ bestTimes: { minesweeper: { easy: 20 }, sudoku: {} }, improved: true });
+    expect(loadPersistedState(storage).bestTimes.minesweeper.easy).toBe(20);
+  });
+
+  it("records zero and does not mutate earlier results", () => {
+    const storage = createMemoryStorage();
+    const first = recordBestTime("minesweeper", "easy", 12, storage);
+    const improved = recordBestTime("minesweeper", "easy", 0, storage);
     expect(first.bestTimes.minesweeper).toEqual({ easy: 12 });
-    expect(improved.bestTimes.minesweeper).toEqual({ easy: 0 });
-    expect(updateBestTime(improved, "minesweeper", "easy", 0)).toBe(improved);
-    expect(updateBestTime(improved, "minesweeper", "easy", 13)).toBe(improved);
+    expect(improved).toEqual({ bestTimes: { minesweeper: { easy: 0 }, sudoku: {} }, improved: true });
+    expect(recordBestTime("minesweeper", "easy", 0, storage).improved).toBe(false);
+    expect(recordBestTime("minesweeper", "easy", 13, storage).improved).toBe(false);
   });
 
   it("keeps the games and difficulties independent", () => {
-    const original = createDefaultPersistedState();
-    const minesweeperEasy = updateBestTime(original, "minesweeper", "easy", 20);
-    const sudokuEasy = updateBestTime(minesweeperEasy, "sudoku", "easy", 30);
-    const minesweeperMedium = updateBestTime(sudokuEasy, "minesweeper", "medium", 40);
-    expect(minesweeperMedium.bestTimes).toEqual({ minesweeper: { easy: 20, medium: 40 }, sudoku: { easy: 30 } });
-    expect(sudokuEasy.bestTimes.minesweeper).toBe(minesweeperEasy.bestTimes.minesweeper);
-    expect(minesweeperMedium.bestTimes.sudoku).toBe(sudokuEasy.bestTimes.sudoku);
+    const storage = createMemoryStorage();
+    recordBestTime("minesweeper", "easy", 20, storage);
+    recordBestTime("sudoku", "easy", 30, storage);
+    const recorded = recordBestTime("minesweeper", "medium", 40, storage);
+    expect(recorded.bestTimes).toEqual({ minesweeper: { easy: 20, medium: 40 }, sudoku: { easy: 30 } });
+    expect(loadPersistedState(storage).bestTimes).toEqual(recorded.bestTimes);
   });
 
   it.each([-1, 1.5, 1e30, Infinity, -Infinity, NaN])("ignores invalid time %s", (seconds) => {
-    const original = createDefaultPersistedState();
-    expect(updateBestTime(original, "sudoku", "hard", seconds)).toBe(original);
+    const storage = createMemoryStorage();
+    expect(recordBestTime("sudoku", "hard", seconds, storage)).toEqual({ bestTimes: defaultState.bestTimes, improved: false });
+    expect(storage.setItem).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,177 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body, #root, .app-shell {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body, #root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.app-shell {
+  width: min(100%, 74rem);
+  margin-inline: auto;
+  padding: clamp(8px, 2vw, 24px);
+}
+
+.header, .game-panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+
+.game-panel {
+  margin-top: 10px;
+}
+
+.toolbar, .game-options, .game-status, .board-controls, .game-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar, .board-controls, .loss-notice {
+  justify-content: space-between;
+}
+
+.game-options {
+  max-width: 100%;
+}
+
+.game-options .form-select {
+  width: auto;
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.toolbar .btn, .game-notice .btn, .board-controls .btn {
+  min-height: 34px;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--muted);
+}
+
+.segmented .btn:is([aria-selected="true"], [aria-pressed="true"]) {
+  border-color: var(--input);
+  background: var(--secondary);
+  color: var(--foreground);
+  font-weight: 650;
+}
+
+.game-status {
+  gap: 4px 14px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 0.875em;
+}
+
+.game-status [role="status"] {
+  font-weight: 650;
+}
+
+.timing {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.game-notice {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--accent);
+}
+
+.loss-notice {
+  border: 1px solid var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 11%, var(--card));
+}
+
+.board-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--muted) 45%, var(--card));
+}
+
+.mine-board {
+  --tile: clamp(29px, 3.5vw, 34px);
+  display: grid;
+  grid-template-columns: repeat(var(--columns), var(--tile));
+  grid-auto-rows: var(--tile);
+  gap: 2px;
+  width: max-content;
+  margin-inline: auto;
+  padding: 6px;
+}
+
+.mine-cell {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.mine-cell:is([data-state="hidden"], [data-state="flagged"]) {
+  border-color: var(--input);
+  background: color-mix(in srgb, var(--secondary) 82%, var(--foreground));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 36%, transparent), inset 0 -2px 0 var(--muted);
+}
+
+.mine-cell:not(:disabled):hover {
+  background: var(--accent);
+}
+
+.mine-cell:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.mine-cell svg {
+  width: 17px;
+  height: 17px;
+}
+
+.mine-cell[data-state="flagged"] { color: light-dark(#a82235, #ff9aa7); }
+.mine-cell[data-state="mine"] { background: var(--muted); }
+.mine-cell[data-state="exploded"] { background: #b61e38; color: #fff; }
+.mine-cell[data-state="wrong-flag"] { background: var(--muted); color: light-dark(#a82235, #ff9aa7); }
+.mine-cell[data-number="1"] { color: light-dark(#1248ad, #85b6ff); }
+.mine-cell[data-number="2"] { color: light-dark(#146030, #83dca4); }
+.mine-cell[data-number="3"] { color: light-dark(#a82235, #ff9aa7); }
+.mine-cell[data-number="4"] { color: light-dark(#492380, #cfadff); }
+.mine-cell[data-number="5"] { color: light-dark(#762622, #ffa886); }
+.mine-cell[data-number="6"] { color: light-dark(#075f62, #74dbd8); }
+.mine-cell[data-number="7"] { color: light-dark(#202124, #f2f2f4); }
+.mine-cell[data-number="8"] { color: light-dark(#575c64, #b9c2cd); }
+
+.sudoku-placeholder {
+  padding: 16px 4px;
+  text-align: center;
+}

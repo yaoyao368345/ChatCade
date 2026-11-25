@@ -41,9 +41,15 @@
   - 目标：实现 `src/app/storage.ts`（版本化 `localStorage` 存储上次游戏与难度、扫雷棋局与各难度最佳用时、数独棋局含笔记与撤销/重做栈及各难度最佳用时；支持可选注入 `Storage` 对象；数据损坏/非法/版本不匹配时通过 `console.error` 显式报错并重置为干净初始态）及 `tests/unit/storage.test.ts`。
   - 验收：`pnpm typecheck` 与 `vitest run tests/unit/storage.test.ts` 全部通过。
 
-- [ ] **T05：前端外壳、MCP Host 桥接、主题样式与扫雷界面（PRD §2.3, §3, §4）**
+- [!] **T05：前端外壳、MCP Host 桥接、主题样式与扫雷界面（PRD §2.3, §3, §4）**
   - 目标：依据 `node_modules` 实际 `.d.ts` 实现 `src/app/bridge.ts`（接入 `@modelcontextprotocol/ext-apps` 的 `App`、`applyDocumentTheme`、`applyHostStyleVariables` 与 `@openai/mcp-extensions/app` 的 `OpenAIExtensions`；`connect()` 前先注册 `ontoolresult` 与 `hostcontextchanged`；独立浏览器/`?standalone=1` 降级；遵循 `chatcade.open` 空参不覆盖持久化、显式参数覆盖契约），`src/app/index.html`、`src/app/main.tsx`、`src/app/App.tsx`、`src/app/styles.css`（引入 `@openai/mcp-extensions/app/styles.css`、仅系统字体、`cursor-interaction`、`>=320px` 窄屏适配、扫雷高级棋盘内部横向滚动无外层溢出）、`src/app/components/HeaderBar.tsx`、`src/app/components/MinesweeperView.tsx`（右键/`Shift+左键`/`Alt+左键`/显式挖开-标旗开关、和弦、计时暂停恢复、最佳用时、失败“再来一局”提示、自动持久化恢复）。
-  - 验收：`pnpm typecheck` 与 `pnpm exec vite build` 通过。
+  - 验收：`pnpm typecheck`、`pnpm exec vite build` 与 165 项单元测试均通过；第 5 轮 Review 仍未通过，按上限标为 `[!]` 后推进。
+  - 未决问题（第 5 轮 Reviewer 提出）：
+    1. 多面板场景下旧局计时键（`chatcade.minesweeper.timer.v1`）写入会覆盖同 key 下新局的计时记录（`src/app/storage.ts:345-352`）。
+    2. 多面板场景下旧实例仅切换游戏 Tab 时会连带写回旧的难度偏好，可能与另一实例刚切换的棋盘难度不一致（`src/app/App.tsx:89-92`、`src/app/storage.ts:329-335`）。
+    3. 多面板同时打开同一棋局时，旧面板对另一格标旗会基于旧快照覆盖另一面板先标的旗（`src/app/App.tsx:110-113`、`src/app/storage.ts:338-342`）。
+    4. 无跨窗口原子锁的 `localStorage` 读写交错下，较慢最佳用时可能覆盖同时写入的较快纪录（`src/app/storage.ts:364-373`）。
+    5. 标旗模式下单击已翻开数字格当前返回无操作（按第 1 轮 Review 修复要求阻止标旗模式误触和弦），第 5 轮 Reviewer 提出普通单击已翻开数字格应允许触发和弦（`src/app/components/MinesweeperView.tsx:73-78`）。
 
 - [ ] **T06：数独界面与全键盘/笔记/冲突/撤销重做交互（PRD §3.5, §5）**
   - 目标：实现 `src/app/components/SudokuView.tsx` 并完整接入 `src/app/App.tsx`（清除 T05 临时占位；初始格加粗锁定、玩家格可改擦、填数/笔记模式切换与 `N` 键、行列宫高亮与同数字高亮、实时冲突标红、底部 `1-9` 与擦除虚拟键盘、全交互控件含 `cursor-interaction`、实体键盘 `1-9`/`Backspace`/`Delete`/`0`/方向键/`Cmd/Ctrl+Z`/`Cmd/Ctrl+Shift+Z`/`Ctrl+Y`、计时暂停恢复、判胜锁定与最佳用时、持久化恢复）。
