@@ -72,6 +72,7 @@
   - 目标：实现 `tests/e2e/chatcade.spec.ts`，通过本地静态/预览服务测试 `dist/app.html`，覆盖扫雷端到端交互（翻格、标旗、模式切换、新局、刷新恢复）、数独端到端交互（填数、笔记模式、冲突标红、撤销、刷新恢复）、`320px` 与 `360px` 窄屏及宽屏（含扫雷高级）无外层水平溢出断言，以及 `page.on("request")` 零外网请求断言。
   - 验收：`pnpm test:e2e` 全部通过。
 
-- [ ] **T09：插件打包清单、双主题图标、三端 CI 与完整性校验（AC-09, AC-10）**
+- [x] **T09：插件打包清单、双主题图标、三端 CI 与完整性校验（AC-09, AC-10）**
   - 目标：创建 `.mcp.json`、`.codex-plugin/plugin.json`、`.agents/plugins/marketplace.json`、`assets/icon.svg`、`assets/icon-dark.svg`、`.github/workflows/ci.yml`（Ubuntu/macOS/Windows + Node 22 + pnpm，Linux 用 `--with-deps` 安装 Chromium）及 `tests/unit/manifest.test.ts`（校验插件清单字段、资源路径存在性、无 `node-gyp` 原生依赖、`.gitattributes` 与 CI 配置完整性）。
-  - 验收：`pnpm check` 全量通过。
+  - 环境记录：Windows 下 Codex `workspace-write` 沙箱将 `.agents/` 设为只读保护，`.agents/plugins/marketplace.json` 内容由 Codex Executor 生成并由主控原样落盘（UTF-8 无 BOM + LF），随后纳入完整 `git diff` 经 Codex Reviewer 审查并通过全量 `pnpm check`。
+  - 验收：`pnpm check` 全量通过，第 3 轮 Review 过审。
