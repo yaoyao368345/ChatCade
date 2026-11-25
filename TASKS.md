@@ -29,7 +29,7 @@
   - 目标：创建 `.gitattributes`（强制 LF）、`.gitignore`（不忽略 `pnpm-lock.yaml`）、`package.json`（含 `dev`、`build`、`typecheck`、`test`、`test:e2e`、`check` 及 TechStack 核心依赖，锁定 `@modelcontextprotocol/ext-apps: ^1.7.5` 与 `zod: ^4.2.0`，严禁 `node-gyp` 原生依赖）、`tsconfig.json`（`strict: true`、`jsx: "react-jsx"`）、`vite.config.ts`（`vite-plugin-singlefile`）、`vitest.config.ts`（排除 `tests/e2e/**`）、`playwright.config.ts`（`http://127.0.0.1:<port>/app.html`）、`src/shared/index.ts`（仅放稳定核心游戏/难度常量与协议类型，无未用死代码）。
   - 验收：`pnpm install` 成功，无 `node-gyp` 原生编译依赖，读取并记录三个 MCP/OpenAI SDK 的实际 `.d.ts` 导出，`pnpm typecheck` 通过。
 
-- [ ] **T02：扫雷纯逻辑引擎与单元测试（AC-01）**
+- [x] **T02：扫雷纯逻辑引擎与单元测试（AC-01）**
   - 目标：实现 `src/engines/minesweeper.ts`（零 DOM/React 依赖：Easy 9×9/10、Medium 16×16/40、Hard 16×30/99；首击安全 8 邻域无雷；BFS 泛洪展开；标旗保护；和弦快开与标错判负；剩余雷数支持负数；胜负判定自动标雷/展示踩中雷与错旗；支持确定性随机种子以便测试）及 `tests/unit/minesweeper.test.ts`。
   - 验收：`pnpm typecheck` 与 `vitest run tests/unit/minesweeper.test.ts` 全部通过。
 
