@@ -1,0 +1,13 @@
+{
+  "name": "chatcade",
+  "displayName": "ChatCade",
+  "version": "0.1.0",
+  "description": "A local, cross-platform desktop plugin for Minesweeper and Sudoku.",
+  "logo": "assets/icon.svg",
+  "repository": "https://github.com/yaoyao368345/ChatCade",
+  "suggestedPrompts": [
+    "打开扫雷（初级）",
+    "打开数独（中等）",
+    "打开 ChatCade 玩一局游戏"
+  ]
+}

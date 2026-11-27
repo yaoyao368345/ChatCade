@@ -54,6 +54,12 @@ function createServer() {
       "openai/ui": {
         entrypoints: [{ type: "thread" }, { type: "global" }],
       } satisfies OpenAIUiToolMetadata,
+      "com.google.antigravity/ui": {
+        entrypoints: [
+          { type: "aux_pane", title: "ChatCade" },
+          { type: "global", title: "ChatCade" },
+        ],
+      },
     },
   }, ({ game, difficulty }) => {
     const structuredContent: OpenToolResult = {};

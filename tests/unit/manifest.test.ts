@@ -9,6 +9,7 @@ const read = (file: string) => readFileSync(path.resolve(repoRoot, file), "utf8"
 const json = (file: string): unknown => JSON.parse(read(file));
 const packagingFiles = [
   ".mcp.json", ".codex-plugin/plugin.json", ".agents/plugins/marketplace.json",
+  "plugin.json", "mcp_config.json",
   ".github/workflows/ci.yml", "assets/icon.svg", "assets/icon-dark.svg", "tests/unit/manifest.test.ts",
 ];
 
@@ -219,6 +220,32 @@ describe("AC-09 plugin packaging", () => {
     const light = checkIcon(read("assets/icon.svg"));
     const dark = checkIcon(read("assets/icon-dark.svg"));
     expect(light).not.toEqual(dark);
+  });
+
+  it("declares valid Antigravity root plugin and MCP manifests", () => {
+    expect(json("mcp_config.json")).toStrictEqual({
+      mcpServers: { chatcade: { command: "node", args: ["${PLUGIN_ROOT}/dist/server.js"] } },
+    });
+    const allowedKeys = new Set([
+      "name", "displayName", "version", "description", "logo",
+      "repository", "suggestedPrompts", "author", "homepage", "disabled",
+    ]);
+    const plugin = object(json("plugin.json"));
+    const pkg = object(json("package.json"));
+    for (const key of Object.keys(plugin)) expect(allowedKeys.has(key), `Unexpected key: ${key}`).toBe(true);
+    expect(plugin.name).toBe("chatcade");
+    expect(plugin.displayName).toBe("ChatCade");
+    expect(plugin.version).toBe(pkg.version);
+    nonBlank(plugin.description);
+    expect(plugin.logo).toBe("assets/icon.svg");
+    const logoPath = realpathSync(path.join(repoRoot, plugin.logo as string));
+    insideRepo(logoPath);
+    expect(existsSync(logoPath)).toBe(true);
+    expect(Array.isArray(plugin.suggestedPrompts)).toBe(true);
+    const prompts = plugin.suggestedPrompts as unknown[];
+    expect(prompts.length).toBeGreaterThanOrEqual(1);
+    expect(prompts.length).toBeLessThanOrEqual(3);
+    for (const prompt of prompts) nonBlank(prompt);
   });
 });
 

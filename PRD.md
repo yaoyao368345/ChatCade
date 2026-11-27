@@ -14,16 +14,17 @@
 ## 2. 目标平台与入口方式
 
 ### 2.1 宿主平台
-- ChatGPT 桌面客户端（macOS / Linux / Windows），通过本地插件包（`.codex-plugin/plugin.json` + `.mcp.json` 本地 `stdio`）安装加载。
+- ChatGPT 桌面客户端 / Codex（macOS / Linux / Windows），通过本地插件包（`.codex-plugin/plugin.json` + `.mcp.json` 本地 `stdio`）安装加载。
+- Antigravity（macOS / Linux / Windows），通过根目录插件清单（`plugin.json` + `mcp_config.json` 本地 `stdio`）加载。
 
 ### 2.2 三种插件打开方式
-1. **Thread Entrypoint（`type: "thread"`，核心入口）**：
+1. **对话侧边面板 Entrypoint（`openai/ui: "thread"` / `com.google.antigravity/ui: "aux_pane"`，核心入口）**：
    - 在任意对话右侧作为独立内容 Tab 打开。左侧模型持续思考或执行任务，右侧独立游玩。
    - 必须支持接收空参数 `{}` 直接打开。
 2. **Global Entrypoint（`type: "global"`）**：
    - 在桌面端左侧全局导航栏显示插件入口，随时点击进入独立视图游玩。
    - 必须支持接收空参数 `{}` 直接打开。
-3. **对话工具调用（`chatcade.open`）**：
+3. **对话工具调用（`chatcade_open`）**：
    - 支持模型或用户通过指令打开指定游戏与难度。
    - 可选入参：`game?: "minesweeper" | "sudoku"`、`difficulty?: string`。
    - 入参为 `{}` 或省略参数时，打开上次游玩的游戏及难度（首次打开默认为扫雷初级）。
@@ -57,6 +58,7 @@
   - 数独当前棋局（初始盘面、玩家填数、候选数笔记、撤销/重做栈、已用时间、游戏状态）及各难度最佳用时。
 - 切换游戏 Tab、关闭面板后重新打开或刷新预览页时，自动恢复残局。
 - 若 `localStorage` 中数据损坏、结构非法或版本不匹配，向 `console.error` 输出明确错误并重置为干净初始态，严禁静默崩溃。
+- 若运行环境完全不可访问 `localStorage`（如部分隔离/opaque-origin iframe），自动降级为纯内存会话运行，不阻断扫雷与数独的正常游玩。
 
 ### 3.5 跨平台输入适配
 - **快捷键双平台兼容**：所有组合键同时监听 `metaKey`（macOS `Cmd`）与 `ctrlKey`（Windows / Linux `Ctrl`）。
@@ -135,11 +137,11 @@
 | --- | --- | --- |
 | **AC-01** | 扫雷引擎核心逻辑正确（三档规格、首击安全、BFS 泛洪、标旗保护、和弦快开、胜负判定） | Vitest 单元测试全部通过 |
 | **AC-02** | 数独引擎核心逻辑正确（种子生成、回溯验证唯一解、笔记自动清理、冲突检测、撤销/重做、判胜） | Vitest 单元测试全部通过 |
-| **AC-03** | MCP Server 协议与元信息正确（`initialize`、`tools/list` 含 `thread` + `global` entrypoints、`chatcade.open` 空参 `{}` 与带参调用、`resources/read` 返回单文件 HTML） | Vitest 子进程启动 `node ./dist/server.js` 做真实 `stdio` JSON-RPC 集成测试通过 |
+| **AC-03** | MCP Server 协议与元信息正确（`initialize`、`tools/list` 含 `openai/ui` 与 `com.google.antigravity/ui` entrypoints、`chatcade_open` 空参 `{}` 与带参调用、`resources/read` 返回单文件 HTML） | Vitest 子进程启动 `node ./dist/server.js` 做真实 `stdio` JSON-RPC 集成测试通过 |
 | **AC-04** | MCP Server 遵守 `stdio` 通道纪律，`stdout` 仅输出合法 JSON-RPC 帧 | 集成测试校验 `stdout` 无杂散日志输出 |
 | **AC-05** | 单文件 HTML 构建产物完全自包含（零外网 `http://` / `https://` 资源引用） | 构建校验脚本 / 测试断言通过 |
 | **AC-06** | 扫雷前端端到端交互完整（翻格、标旗、模式切换、新局、状态恢复） | Playwright 无头浏览器 E2E 测试通过 |
 | **AC-07** | 数独前端端到端交互完整（填数、笔记模式、冲突标红、撤销、刷新页面残局恢复） | Playwright 无头浏览器 E2E 测试通过 |
 | **AC-08** | 窄屏侧边栏（`360px` 宽）与宽屏下无外层水平滚动溢出 | Playwright 视口宽度布局断言通过 |
-| **AC-09** | 插件清单完整性（`.codex-plugin/plugin.json`、`.mcp.json`、`.agents/plugins/marketplace.json`、`assets/icon.svg`、`assets/icon-dark.svg`）与全静态类型检查 | `pnpm typecheck` 与清单校验通过 |
+| **AC-09** | 插件清单完整性（`.codex-plugin/plugin.json`、`.mcp.json`、`.agents/plugins/marketplace.json`、`plugin.json`、`mcp_config.json`、`assets/icon.svg`、`assets/icon-dark.svg`）与全静态类型检查 | `pnpm typecheck` 与清单校验通过 |
 | **AC-10** | 无 `node-gyp` 原生依赖，具备跨平台 LF 约束与三端 CI 工作流（`.gitattributes`、`.github/workflows/ci.yml`） | 依赖检查与配置文件检查通过 |

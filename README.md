@@ -9,7 +9,7 @@
 <h1 align="center">ChatCade</h1>
 
 <p align="center">
-  面向 ChatGPT 桌面端（macOS / Linux / Windows）的纯本地轻量街机插件，内嵌<b>扫雷（Minesweeper）</b>与<b>数独（Sudoku）</b>，在等待模型思考或工具执行期间随时游玩且不阻塞对话。
+  面向 ChatGPT 桌面端 / Codex 与 Antigravity（macOS / Linux / Windows）的纯本地轻量街机插件，内嵌<b>扫雷（Minesweeper）</b>与<b>数独（Sudoku）</b>，在等待模型思考或工具执行期间随时游玩且不阻塞对话。
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
 ## 核心特性
 
 - **纯本地运行**：通过本地 `stdio` MCP Server（`dist/server.js`）与自包含单文件 HTML（`dist/app.html`）运行，零云端后端、零外网资源请求、零 `node-gyp` 原生依赖。
-- **三种打开入口**：支持对话侧边面板（`thread`）、全局侧边栏（`global`）以及对话工具调用（`chatcade.open`）。
+- **双宿主多入口打开**：支持 ChatGPT 桌面端 / Codex（`thread`、`global`）与 Antigravity（`aux_pane`、`global`）侧边面板、全局侧边栏以及对话工具调用（`chatcade_open`）。
 - **独立浏览器预览**：在非 MCP Host iframe 环境下自动降级为纯本地可玩模式，可直接通过浏览器或 Vite 开发服务器预览与调试。
 - **响应式与窄屏适配**：重点适配 `>= 320px` 窄侧边面板与宽屏视图；扫雷高级（`16 × 30`）支持棋盘容器内部横向平滑滚动，不撑破外层页面。
 - **宿主主题同步**：基于 `@openai/mcp-extensions/app/styles.css` 与 Host 上下文主题变量，自动跟随 Light / Dark 模式切换。
-- **自动残局持久化**：每步有效操作自动写入 `localStorage`（保存当前游戏、难度、盘面状态与各难度最佳用时），数据损坏时向 `console.error` 报错并安全重置。
+- **自动残局持久化与隔离降级**：每步有效操作自动写入 `localStorage`（保存当前游戏、难度、盘面状态与各难度最佳用时），数据损坏时向 `console.error` 报错并安全重置；在无法访问 `localStorage` 的隔离 iframe（如 Antigravity opaque-origin iframe）中自动降级为纯内存会话模式，确保扫雷与数独均可正常游玩。
 - **三端一致支持**：同一套构建产物原生支持 macOS、Linux、Windows，全仓强制 LF 换行符且无 `.sh` / `.bat` / `.cmd` 包装脚本。
 
 ---
@@ -91,14 +91,27 @@ pnpm dev
 
 ### 作为本地桌面插件安装
 
+#### Codex / ChatGPT 桌面端
+
 仓库已提供 `.agents/plugins/marketplace.json`、`.codex-plugin/plugin.json` 与 `.mcp.json`，可在项目根目录通过 Codex CLI 注册本地市场并安装插件：
 
 ```bash
 pnpm build
 codex plugin marketplace add .
+codex plugin add chatcade@chatcade-local
 ```
 
 安装后宿主将直接执行 `node ./dist/server.js`（工作目录 `.`）启动本地插件。
+
+#### Antigravity
+
+仓库根目录已提供 Antigravity 插件清单 `plugin.json` 与 `mcp_config.json`，且服务端工具名与入口已同步适配。将仓库克隆或复制到 `~/.gemini/config/plugins/chatcade` 并构建即可被自动发现加载：
+
+```bash
+git clone https://github.com/yaoyao368345/ChatCade.git ~/.gemini/config/plugins/chatcade
+cd ~/.gemini/config/plugins/chatcade
+pnpm install --frozen-lockfile && pnpm build
+```
 
 ---
 
@@ -108,8 +121,8 @@ codex plugin marketplace add .
 | --- | --- |
 | **传输通道** | 本地 `stdio`（`node ./dist/server.js`）；`stdout` 仅输出 JSON-RPC 帧，诊断日志输出至 `stderr` |
 | **UI Resource** | `ui://chatcade/app`（MIME：`text/html;profile=mcp-app`，支持 `inline` 与 `fullscreen` 显示模式） |
-| **Tool** | `chatcade.open`，支持入参 `{ game?: "minesweeper" \| "sudoku", difficulty?: "easy" \| "medium" \| "hard" }`；传入 `{}` 时恢复上次游玩的游戏与难度（默认扫雷 `easy`） |
-| **Entrypoints** | `_meta["openai/ui"].entrypoints` 声明 `[{ type: "thread" }, { type: "global" }]` |
+| **Tool** | `chatcade_open`，支持入参 `{ game?: "minesweeper" \| "sudoku", difficulty?: "easy" \| "medium" \| "hard" }`；传入 `{}` 时恢复上次游玩的游戏与难度（默认扫雷 `easy`） |
+| **Entrypoints** | `_meta["openai/ui"].entrypoints` 声明 `[{ type: "thread" }, { type: "global" }]`；`_meta["com.google.antigravity/ui"].entrypoints` 声明 `[{ type: "aux_pane", title: "ChatCade" }, { type: "global", title: "ChatCade" }]` |
 
 ---
 
@@ -146,7 +159,9 @@ ChatCade/
 ├── .codex-plugin/plugin.json         # ChatGPT 桌面端插件清单
 ├── .github/workflows/ci.yml          # Linux / macOS / Windows 三端 CI
 ├── .gitattributes                    # 全仓 LF 换行约束
-├── .mcp.json                         # stdio MCP Server 启动配置
+├── .mcp.json                         # Codex stdio MCP Server 启动配置
+├── plugin.json                       # Antigravity 插件清单
+├── mcp_config.json                   # Antigravity stdio MCP Server 启动配置
 ├── assets/
 │   ├── icon.svg                      # 浅色主题图标（64×64）
 │   └── icon-dark.svg                 # 深色主题图标（64×64）

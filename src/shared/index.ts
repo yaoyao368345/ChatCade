@@ -15,7 +15,7 @@ export const DEFAULT_GAME: GameType = "minesweeper";
 export const DEFAULT_DIFFICULTY: Difficulty = "easy";
 
 export const UI_RESOURCE_URI = "ui://chatcade/app";
-export const OPEN_TOOL_NAME = "chatcade.open";
+export const OPEN_TOOL_NAME = "chatcade_open";
 
 export type OpenToolArgs = {
   game?: GameType;

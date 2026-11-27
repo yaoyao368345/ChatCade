@@ -281,3 +281,100 @@ it("discards a pending local record when returning to a different external board
   expect(findInView(saveAlert)).toBeUndefined();
   expect(findInView(retryButton)).toBeUndefined();
 });
+
+it.each(["undefined", "throwing"] as const)(
+  "supports playing, undoing, changing difficulty, restarting, and winning Sudoku in memory when localStorage is %s",
+  async (mode) => {
+    const storageSpy = vi.fn();
+    const clocks = { clearTimeout: vi.fn(), setTimeout: vi.fn(() => 1) };
+    vi.stubGlobal("window", clocks);
+    vi.stubGlobal("document", { visibilityState: "visible" });
+    if (mode === "undefined") {
+      vi.stubGlobal("localStorage", undefined);
+    } else {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        get: () => {
+          storageSpy();
+          throw new DOMException("SecurityError", "SecurityError");
+        },
+      });
+    }
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const values: unknown[] = [];
+    const refs: { current: unknown }[] = [];
+    let stateIndex = 0;
+    let refIndex = 0;
+    hooks.useState.mockImplementation((initial: unknown) => {
+      const i = stateIndex++;
+      if (i >= values.length) values[i] = typeof initial === "function" ? initial() : initial;
+      return [values[i], (next: unknown) => { values[i] = next; }];
+    });
+    hooks.useRef.mockImplementation((initial: unknown) => {
+      const i = refIndex++;
+      return refs[i] ?? (refs[i] = { current: initial });
+    });
+    hooks.useCallback.mockImplementation((callback: unknown) => callback);
+    vi.resetModules();
+    const { App } = await import("../../src/app/App");
+    const { SudokuView } = await import("../../src/app/components/SudokuView");
+    if (mode === "throwing") {
+      expect(logError).toHaveBeenCalledExactlyOnceWith("ChatCade: failed to read localStorage", expect.any(DOMException));
+      logError.mockClear();
+    } else {
+      expect(logError).not.toHaveBeenCalled();
+    }
+
+    function render() {
+      stateIndex = refIndex = 0;
+      const { children: [header, , panel] } = App().props as {
+        children: [Header, ReactElement, ReactElement<{ children?: View }>];
+      };
+      const view = panel.props.children?.props;
+      return {
+        header: header.props,
+        view,
+        alert: view ? findElement(SudokuView(view), saveAlert) : undefined,
+      };
+    }
+
+    render().header.onGameChange("sudoku");
+    const initial = render().view!.game;
+    expect(initial.status).toBe("idle");
+    const open = initial.cells.findIndex((cell) => !cell.given);
+    render().view!.onMove((game) => setCellValue(game, open, game.solution[open]));
+    expect(render().view!.game.status).toBe("playing");
+    expect(render().view!.game.cells[open].value).toBe(initial.solution[open]);
+    expect(render().alert).toBeUndefined();
+
+    const { undoSudoku, redoSudoku } = await import("../../src/engines/sudoku");
+    render().view!.onMove(undoSudoku);
+    expect(render().view!.game.cells[open].value).toBe(0);
+    render().view!.onMove(redoSudoku);
+    expect(render().view!.game.cells[open].value).toBe(initial.solution[open]);
+
+    render().header.onDifficultyChange("medium");
+    expect(render().header.difficulty).toBe("medium");
+    expect(render().view!.game.difficulty).toBe("medium");
+    expect(render().alert).toBeUndefined();
+
+    const mediumSeed = render().view!.game.seed;
+    render().header.onRestart();
+    expect(render().view!.game.seed).not.toBe(mediumSeed);
+    expect(render().alert).toBeUndefined();
+
+    const board = render().view!.game;
+    const missing = board.cells.flatMap((cell, idx) => (cell.given || cell.value !== 0 ? [] : [idx]));
+    for (const idx of missing) {
+      render().view!.onMove((game) => setCellValue(game, idx, game.solution[idx]));
+    }
+    const won = render();
+    expect(won.view!.game.status).toBe("won");
+    expect(won.view!.newRecord).toBe(true);
+    expect(won.header.bestTime).toBe(won.view!.game.elapsedSeconds);
+    expect(won.alert).toBeUndefined();
+    if (mode === "throwing") expect(storageSpy).toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
+  },
+);

@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 const buildScript = "../../scripts/build.mjs";
 const { assertSelfContained }: { assertSelfContained(html: string): void } = await import(buildScript);
 
-const toolName = "chatcade.open";
+const toolName = "chatcade_open";
 const resourceUri = "ui://chatcade/app";
 const mimeType = "text/html;profile=mcp-app";
 const resourceMeta = { "openai/ui": { preferredDisplayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] } };
@@ -113,6 +113,7 @@ test("AC-03/04: bundled server speaks MCP over stdio with no stray stdout", asyn
 
     const { tools } = await server.request("tools/list") as ListToolsResult;
     const tool = tools.find(({ name }) => name === toolName);
+    expect(tool?.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
     expect(tool).toMatchObject({
       inputSchema: {
         type: "object",
@@ -124,6 +125,12 @@ test("AC-03/04: bundled server speaks MCP over stdio with no stray stdout", asyn
       _meta: {
         ui: { resourceUri },
         "openai/ui": { entrypoints: expect.arrayContaining([{ type: "thread" }, { type: "global" }]) },
+        "com.google.antigravity/ui": {
+          entrypoints: expect.arrayContaining([
+            { type: "aux_pane", title: "ChatCade" },
+            { type: "global", title: "ChatCade" },
+          ]),
+        },
       },
     });
     expect(tool?.inputSchema.required ?? []).toEqual([]);

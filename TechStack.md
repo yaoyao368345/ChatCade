@@ -71,8 +71,8 @@
   }
   ```
 
-### 3.3 Tool 与双 Entrypoint 注册
-- **工具名**：`chatcade.open`
+### 3.3 Tool 与双宿主 Entrypoint 注册
+- **工具名**：`chatcade_open`（兼容 Codex 与 Antigravity 的 `^[a-zA-Z0-9_-]{1,64}$` 校验规则）
 - **入参 Schema**：
   ```ts
   z.object({
@@ -80,7 +80,7 @@
     difficulty: z.string().optional(),
   })
   ```
-  - 当通过 Thread 或 Global entrypoint 打开时，宿主会传入空对象 `{}`，工具处理器必须正常返回可用初始状态（`structuredContent`）。
+  - 当通过对话侧边面板或 Global entrypoint 打开时，宿主会传入空对象 `{}`，工具处理器必须正常返回可用初始状态（`structuredContent`）。
 - **Metadata（`_meta`）**：
   ```ts
   _meta: {
@@ -91,6 +91,12 @@
         { type: "global" },
       ],
     } satisfies OpenAIUiToolMetadata,
+    "com.google.antigravity/ui": {
+      entrypoints: [
+        { type: "aux_pane", title: "ChatCade" },
+        { type: "global", title: "ChatCade" },
+      ],
+    },
   }
   ```
 - 若 `@openai/mcp-extensions` 的 `registerAppTool` 在实际版本中有细微字段差异，以 `node_modules` 中的 `.d.ts` 类型为准。
@@ -130,9 +136,12 @@
 - 配置 `interface`（`displayName: "ChatCade"`、`composerIcon`、`logo: "./assets/icon.svg"`、`logoDark: "./assets/icon-dark.svg"`、`capabilities: ["Interactive"]` 等）。
 
 ### 4.3 `.agents/plugins/marketplace.json`
-- 在项目内提供本地 Marketplace 清单，指向当前插件根目录，支持用户通过 `codex plugin marketplace add .` 直接安装测试。
+- 在项目内提供本地 Marketplace 清单，指向当前插件根目录，支持用户通过 `codex plugin marketplace add .` 与 `codex plugin add chatcade@chatcade-local` 安装测试。
 
-### 4.4 GitHub Actions 三端 CI（`.github/workflows/ci.yml`）
+### 4.4 Antigravity 根目录清单（`plugin.json` 与 `mcp_config.json`）
+- 在根目录提供 `plugin.json`（仅使用标准字段：`name`、`displayName`、`version`、`description`、`logo`、`repository`、`suggestedPrompts`）与 `mcp_config.json`（通过 `${PLUGIN_ROOT}/dist/server.js` 启动本地 `stdio` MCP Server），与 `.codex-plugin/` 并存互不干扰。
+
+### 4.5 GitHub Actions 三端 CI（`.github/workflows/ci.yml`）
 - 矩阵：`os: [ubuntu-latest, macos-latest, windows-latest]`，Node `22`，`pnpm`。
 - 执行步骤：`pnpm install --frozen-lockfile` → `pnpm typecheck` → `pnpm build` → `pnpm test` → 安装 Chromium 并运行 `pnpm test:e2e`。
 
@@ -152,7 +161,9 @@ ChatCade/
 │       └── ci.yml                # Linux / macOS / Windows 三端 CI
 ├── .gitattributes                # 强制 LF 换行
 ├── .gitignore
-├── .mcp.json                     # stdio MCP 启动配置
+├── .mcp.json                     # Codex stdio MCP 启动配置
+├── mcp_config.json               # Antigravity stdio MCP 启动配置
+├── plugin.json                   # Antigravity 插件清单
 ├── AGENTS.md                     # AI 开发红线与协作规范
 ├── PRD.md                        # 产品需求与验收标准
 ├── TechStack.md                  # 技术栈与协议契约

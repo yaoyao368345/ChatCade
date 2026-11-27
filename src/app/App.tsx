@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createMinesweeperGame, getRemainingMines, type MinesweeperState } from "../engines/minesweeper";
 import { createSudokuGame, getConflictIndices, type SudokuState } from "../engines/sudoku";
-import type { GameType, OpenToolResult } from "../shared";
+import type { Difficulty, GameType, OpenToolResult } from "../shared";
 import { connectBridge } from "./bridge";
 import { HeaderBar } from "./components/HeaderBar";
 import { MinesweeperView } from "./components/MinesweeperView";
 import { SudokuView } from "./components/SudokuView";
 import {
-  loadBestTimes, loadPersistedState, loadSudokuState, recordBestTime, saveMinesweeperState, saveMinesweeperTimer, savePreferences, saveSudokuState, saveSudokuTimer,
+  isStorageAvailable, loadBestTimes, loadPersistedState, loadSudokuState, recordBestTime, saveMinesweeperState, saveMinesweeperTimer, savePreferences, saveSudokuState, saveSudokuTimer,
   type PersistedState,
 } from "./storage";
 import { isSameSudokuBoard, mergeSudokuElapsed, resolveSudokuMove } from "./sudokuMove";
@@ -31,6 +31,20 @@ function restoreState(): AppState {
 
 function matchesSudokuWin(candidate: PendingSudokuBest, board: SudokuState | null): boolean {
   return board?.status === "won" && isSameSudokuBoard(candidate, board) && candidate.elapsedSeconds === board.elapsedSeconds;
+}
+
+function updateInMemoryBestTime(
+  bestTimes: PersistedState["bestTimes"],
+  game: GameType,
+  difficulty: Difficulty,
+  elapsedSeconds: number,
+): { bestTimes: PersistedState["bestTimes"]; improved: boolean } {
+  const previous = bestTimes[game][difficulty];
+  if (previous !== undefined && elapsedSeconds >= previous) return { bestTimes, improved: false };
+  return {
+    bestTimes: { ...bestTimes, [game]: { ...bestTimes[game], [difficulty]: elapsedSeconds } },
+    improved: true,
+  };
 }
 
 function nextSeed(previous?: number): number {
@@ -78,6 +92,7 @@ export function App() {
     const previous = current.current;
     const now = performance.now();
     const visible = document.visibilityState === "visible";
+    const storageAvailable = isStorageAvailable();
     const tick = () => commit(current.current);
     const mineWrite = write?.game === "minesweeper" ? write.kind : undefined;
     const sudokuWrite = write?.game === "sudoku" ? write.kind : undefined;
@@ -95,14 +110,16 @@ export function App() {
     }
     if (mineWrite) {
       const game = next.minesweeper;
-      saveMinesweeperState(game);
+      if (storageAvailable) saveMinesweeperState(game);
       if (mineWrite === "new") setMineRecord(null);
       if (game.status === "won" && previous.minesweeper.status !== "won") {
-        const { bestTimes, improved } = recordBestTime("minesweeper", game.difficulty, game.elapsedSeconds);
+        const { bestTimes, improved } = storageAvailable
+          ? recordBestTime("minesweeper", game.difficulty, game.elapsedSeconds)
+          : updateInMemoryBestTime(next.bestTimes, "minesweeper", game.difficulty, game.elapsedSeconds);
         next = { ...next, bestTimes };
         setMineRecord(improved ? game : null);
       }
-    } else if (mineSeconds > 0) {
+    } else if (mineSeconds > 0 && storageAvailable) {
       saveMinesweeperTimer(next.minesweeper);
     }
 
@@ -114,14 +131,24 @@ export function App() {
       const game = elapsedSeconds === board.elapsedSeconds ? board : { ...board, elapsedSeconds };
       if (game !== board) next = { ...next, sudoku: game };
       if (sudokuWrite) {
-        if (!saveSudokuState(game)) {
-          setSudokuSaveError(BOARD_SAVE_ERROR);
-          return false;
-        }
-        setSudokuSaveError(null);
-        next = { ...next, pendingSudokuBest: null };
-        if (sudokuWrite === "move" && game.status === "won") {
-          next = saveSudokuBest(next, { seed: game.seed, difficulty: game.difficulty, elapsedSeconds: game.elapsedSeconds });
+        if (storageAvailable) {
+          if (!saveSudokuState(game)) {
+            setSudokuSaveError(BOARD_SAVE_ERROR);
+            return false;
+          }
+          setSudokuSaveError(null);
+          next = { ...next, pendingSudokuBest: null };
+          if (sudokuWrite === "move" && game.status === "won") {
+            next = saveSudokuBest(next, { seed: game.seed, difficulty: game.difficulty, elapsedSeconds: game.elapsedSeconds });
+          }
+        } else {
+          setSudokuSaveError(null);
+          next = { ...next, pendingSudokuBest: null };
+          if (sudokuWrite === "move" && game.status === "won") {
+            const { bestTimes, improved } = updateInMemoryBestTime(next.bestTimes, "sudoku", game.difficulty, game.elapsedSeconds);
+            next = { ...next, bestTimes };
+            setSudokuRecord(improved ? { seed: game.seed, difficulty: game.difficulty } : null);
+          }
         }
       } else if (board !== previous.sudoku) {
         const pending = next.pendingSudokuBest;
@@ -131,7 +158,7 @@ export function App() {
           setSudokuSaveError(null);
           if (pending) next = { ...next, pendingSudokuBest: null };
         }
-      } else if (sudokuSeconds > 0) {
+      } else if (sudokuSeconds > 0 && storageAvailable) {
         saveSudokuTimer(game);
       }
     }
@@ -159,6 +186,7 @@ export function App() {
 
   const openGame = useCallback(({ game, difficulty }: OpenToolResult) => {
     const previous = current.current;
+    const storageAvailable = isStorageAvailable();
     const activeGame = game ?? previous.activeGame;
     let next = activeGame === previous.activeGame ? previous : { ...previous, activeGame };
     let newGame = false;
@@ -168,27 +196,36 @@ export function App() {
       next = { ...next, minesweeperDifficulty: difficulty, minesweeper: createMinesweeperGame(difficulty, nextSeed(previous.minesweeper.seed)) };
       newGame = true;
     } else if (activeGame === "sudoku") {
-      const latest = loadSudokuState();
-      if (latest) {
-        if (difficulty !== undefined && difficulty !== latest.difficulty) {
-          next = { ...next, sudokuDifficulty: difficulty, sudoku: createSudokuGame(difficulty, nextSeed(latest.seed)) };
+      if (!storageAvailable) {
+        if (!next.sudoku || (difficulty !== undefined && difficulty !== next.sudoku.difficulty)) {
+          const sudokuDifficulty = difficulty ?? next.sudokuDifficulty;
+          next = { ...next, sudokuDifficulty, sudoku: createSudokuGame(sudokuDifficulty, nextSeed(previous.sudoku?.seed)) };
           newGame = true;
-        } else {
-          next = {
-            ...next, sudokuDifficulty: latest.difficulty, sudoku: mergeSudokuElapsed(previous.sudoku, latest),
-            bestTimes: loadBestTimes() ?? previous.bestTimes,
-          };
-          adoptedSudoku = true;
         }
-      } else if (latest === null || !next.sudoku) {
-        const sudokuDifficulty = difficulty ?? next.sudokuDifficulty;
-        next = { ...next, sudokuDifficulty, sudoku: createSudokuGame(sudokuDifficulty, nextSeed(previous.sudoku?.seed)) };
-        newGame = latest === null;
+      } else {
+        const latest = loadSudokuState();
+        if (latest) {
+          if (difficulty !== undefined && difficulty !== latest.difficulty) {
+            next = { ...next, sudokuDifficulty: difficulty, sudoku: createSudokuGame(difficulty, nextSeed(latest.seed)) };
+            newGame = true;
+          } else {
+            next = {
+              ...next, sudokuDifficulty: latest.difficulty, sudoku: mergeSudokuElapsed(previous.sudoku, latest),
+              bestTimes: loadBestTimes() ?? previous.bestTimes,
+            };
+            adoptedSudoku = true;
+          }
+        } else if (latest === null || !next.sudoku) {
+          const sudokuDifficulty = difficulty ?? next.sudokuDifficulty;
+          next = { ...next, sudokuDifficulty, sudoku: createSudokuGame(sudokuDifficulty, nextSeed(previous.sudoku?.seed)) };
+          newGame = latest === null;
+        }
       }
     }
     if (next !== previous && commit(next, newGame ? { game: activeGame, kind: "new" } : undefined)) {
-      if (next.activeGame !== previous.activeGame || next.minesweeperDifficulty !== previous.minesweeperDifficulty ||
-        next.sudokuDifficulty !== previous.sudokuDifficulty) savePreferences(next);
+      if (storageAvailable && (next.activeGame !== previous.activeGame ||
+        next.minesweeperDifficulty !== previous.minesweeperDifficulty ||
+        next.sudokuDifficulty !== previous.sudokuDifficulty)) savePreferences(next);
       if (adoptedSudoku && previous.activeGame !== "sudoku") retrySudokuBestTime();
     }
   }, [commit, retrySudokuBestTime]);
@@ -213,6 +250,11 @@ export function App() {
   const moveSudoku = useCallback((move: (game: SudokuState) => SudokuState) => {
     const previous = current.current;
     if (previous.activeGame !== "sudoku" || !previous.sudoku || previous.sudoku.status === "won") return;
+    if (!isStorageAvailable()) {
+      const sudoku = move(previous.sudoku);
+      if (sudoku !== previous.sudoku) commit({ ...previous, sudoku }, { game: "sudoku", kind: "move" });
+      return;
+    }
     const latest = loadSudokuState();
     const { game: sudoku, changed, reset } = resolveSudokuMove(previous.sudoku, latest, move);
     if (reset) {

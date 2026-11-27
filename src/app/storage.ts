@@ -264,6 +264,14 @@ function parseBestTimes(value: Record<string, unknown>): PersistedState["bestTim
     ? { minesweeper, sudoku } : null;
 }
 
+export function isStorageAvailable(storage?: StorageLike): boolean {
+  try {
+    return Boolean(storage ?? globalThis.localStorage);
+  } catch {
+    return false;
+  }
+}
+
 function resolveStorage(storage: StorageLike | undefined, action: "read" | "save"): StorageLike | undefined {
   try {
     const resolved = storage ?? globalThis.localStorage;
