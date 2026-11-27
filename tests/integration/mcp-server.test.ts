@@ -102,19 +102,38 @@ function assertStdoutFrames(stdout: string) {
 
 test("AC-03/04: bundled server speaks MCP over stdio with no stray stdout", async () => {
   const html = await readFile(resolve("dist/app.html"), "utf8");
+  const expectedIcons = [
+    {
+      src: `data:image/svg+xml;base64,${Buffer.from(await readFile(resolve("assets/icon.svg"), "utf8"), "utf8").toString("base64")}`,
+      mimeType: "image/svg+xml",
+      sizes: ["any"],
+      theme: "light",
+    },
+    {
+      src: `data:image/svg+xml;base64,${Buffer.from(await readFile(resolve("assets/icon-dark.svg"), "utf8"), "utf8").toString("base64")}`,
+      mimeType: "image/svg+xml",
+      sizes: ["any"],
+      theme: "dark",
+    },
+  ];
   const server = startServer();
   try {
     expect(await server.request("initialize", {
       protocolVersion: "2025-11-25",
       capabilities: {},
       clientInfo: { name: "chatcade-integration", version: "1.0.0" },
-    })).toMatchObject({ serverInfo: { name: "chatcade" }, capabilities: { tools: {}, resources: {} } });
+    })).toMatchObject({
+      serverInfo: { name: "chatcade", title: "ChatCade", icons: expectedIcons },
+      capabilities: { tools: {}, resources: {} },
+    });
     await server.notify("notifications/initialized");
 
     const { tools } = await server.request("tools/list") as ListToolsResult;
     const tool = tools.find(({ name }) => name === toolName);
     expect(tool?.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
     expect(tool).toMatchObject({
+      title: "ChatCade",
+      icons: expectedIcons,
       inputSchema: {
         type: "object",
         properties: {
