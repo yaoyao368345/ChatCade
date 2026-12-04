@@ -288,11 +288,18 @@ export function App() {
     : `剩余雷数 ${getRemainingMines(minesweeper)}`;
   const conflicts = activeGame === "sudoku" && sudoku ? new Set(getConflictIndices(sudoku.cells)) : undefined;
   const sudokuStatus = sudoku?.status === "won" ? "胜利" : conflicts?.size ? `冲突 ${conflicts.size} 格` : "无冲突";
+  const layoutSize = activeGame === "minesweeper"
+    ? minesweeper.difficulty === "hard" ? "wide" : minesweeper.difficulty === "medium" ? "medium" : "compact"
+    : "compact";
+  const statusTone = activeGame === "minesweeper"
+    ? minesweeper.status === "won" ? "success" : minesweeper.status === "lost" ? "danger" : "neutral"
+    : sudoku?.status === "won" ? "success" : conflicts?.size ? "danger" : "neutral";
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-layout={layoutSize}>
       <HeaderBar
         game={activeGame} difficulty={difficulty} status={activeGame === "minesweeper" ? mineStatus : sudokuStatus}
+        statusTone={statusTone}
         elapsedSeconds={activeGame === "minesweeper" ? minesweeper.elapsedSeconds : (sudoku?.elapsedSeconds ?? 0)}
         bestTime={state.bestTimes[activeGame][difficulty]}
         onGameChange={(game) => openGame({ game })} onDifficultyChange={(difficulty) => openGame({ difficulty })}

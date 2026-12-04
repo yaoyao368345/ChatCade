@@ -175,6 +175,20 @@ test("AC-07：数独填数、笔记、冲突、撤销重做和刷新恢复", asy
   await noteCell.click();
   await page.keyboard.press("n");
   await expect(notesToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(notesToggle).toHaveCSS("color", "rgb(18, 72, 173)");
+  const layoutMetrics = await page.evaluate(() => {
+    const boardBox = document.querySelector(".sudoku-board")!.getBoundingClientRect();
+    const padBoxes = [...document.querySelectorAll(".sudoku-pad .btn")].map((el) => el.getBoundingClientRect());
+    const toolBoxes = [...document.querySelectorAll(".sudoku-tools .btn")].map((el) => el.getBoundingClientRect());
+    return {
+      minPadWidth: Math.min(...padBoxes.map((b) => b.width)),
+      padRightGap: Math.abs(boardBox.right - padBoxes.at(-1)!.right),
+      toolRightGap: Math.abs(boardBox.right - toolBoxes.at(-1)!.right),
+    };
+  });
+  expect(layoutMetrics.minPadWidth).toBeGreaterThanOrEqual(24);
+  expect(layoutMetrics.padRightGap).toBeLessThanOrEqual(2);
+  expect(layoutMetrics.toolRightGap).toBeLessThanOrEqual(2);
   await pad.click();
   await page.getByTestId(`sudoku-pad-${retainedDigit}`).click();
   await expect(notes).toHaveText(bothNotes);

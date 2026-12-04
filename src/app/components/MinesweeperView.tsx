@@ -42,8 +42,9 @@ export function MinesweeperView({ game, newRecord, onMove, onRestart }: Props) {
         <span className="text-muted text-small">右键或 Shift / Alt + 点击标旗</span>
       </div>
       {game.status === "won" && (
-        <div className="game-notice" role="status">
-          恭喜，你赢了！用时 {formatTime(game.elapsedSeconds)}{newRecord && " · 新纪录"}
+        <div className="game-notice win-notice">
+          <span role="status">恭喜，你赢了！用时 {formatTime(game.elapsedSeconds)}{newRecord && " · 新纪录"}</span>
+          <button type="button" className="btn btn-primary cursor-interaction" onClick={onRestart}>再来一局</button>
         </div>
       )}
       {game.status === "lost" && (

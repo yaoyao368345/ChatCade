@@ -11,10 +11,13 @@ export function formatTime(seconds: number): string {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+type StatusTone = "neutral" | "danger" | "success";
+
 type Props = {
   game: GameType;
   difficulty: Difficulty;
   status: string;
+  statusTone?: StatusTone;
   elapsedSeconds: number;
   bestTime?: number;
   onGameChange: (game: GameType) => void;
@@ -23,7 +26,7 @@ type Props = {
 };
 
 export function HeaderBar({
-  game, difficulty, status, elapsedSeconds, bestTime, onGameChange, onDifficultyChange, onRestart,
+  game, difficulty, status, statusTone = "neutral", elapsedSeconds, bestTime, onGameChange, onDifficultyChange, onRestart,
 }: Props) {
   function navigateTabs(event: KeyboardEvent<HTMLDivElement>) {
     let next: GameType;
@@ -65,9 +68,11 @@ export function HeaderBar({
         </div>
       </div>
       <div className="game-status">
-        <span role="status" data-testid="game-status">{status}</span>
-        <span className="timing" data-testid="timer">用时 {formatTime(elapsedSeconds)}</span>
-        {bestTime !== undefined && <span className="timing">最佳 {formatTime(bestTime)}</span>}
+        <span role="status" data-testid="game-status" data-tone={statusTone}>{status}</span>
+        <span className="status-metrics">
+          <span className="timing" data-testid="timer">用时 {formatTime(elapsedSeconds)}</span>
+          {bestTime !== undefined && <span className="timing">最佳 {formatTime(bestTime)}</span>}
+        </span>
       </div>
     </header>
   );

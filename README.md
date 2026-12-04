@@ -20,6 +20,35 @@
 
 ---
 
+## 界面预览
+
+> 预览图支持随 GitHub 浅色 / 深色主题自动切换。
+
+<table>
+  <tr>
+    <th align="center">扫雷（Minesweeper）</th>
+    <th align="center">数独（Sudoku）</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./assets/previews/minesweeper-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="./assets/previews/minesweeper-light.png" />
+        <img src="./assets/previews/minesweeper-light.png" alt="ChatCade 扫雷界面预览" width="380" />
+      </picture>
+    </td>
+    <td align="center" valign="top" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./assets/previews/sudoku-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="./assets/previews/sudoku-light.png" />
+        <img src="./assets/previews/sudoku-light.png" alt="ChatCade 数独界面预览" width="380" />
+      </picture>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心特性
 
 - **纯本地运行**：通过本地 `stdio` MCP Server（`dist/server.js`）与自包含单文件 HTML（`dist/app.html`）运行，零云端后端、零外网资源请求、零 `node-gyp` 原生依赖。
@@ -164,7 +193,8 @@ ChatCade/
 ├── mcp_config.json                   # Antigravity stdio MCP Server 启动配置
 ├── assets/
 │   ├── icon.svg                      # 浅色主题图标（64×64）
-│   └── icon-dark.svg                 # 深色主题图标（64×64）
+│   ├── icon-dark.svg                 # 深色主题图标（64×64）
+│   └── previews/                     # README 浅色 / 深色界面预览图
 ├── scripts/
 │   └── build.mjs                     # 构建 dist/app.html 与 dist/server.js
 ├── src/

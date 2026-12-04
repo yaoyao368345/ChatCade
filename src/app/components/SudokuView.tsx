@@ -29,6 +29,14 @@ export function SudokuView({ game, conflicts, newRecord, saveError, onRetryBest,
   const selectedCell = game.cells[selectedIndex];
   const won = game.status === "won";
   const canErase = !won && selectedCell && !selectedCell.given && (selectedCell.value !== 0 || selectedCell.notes.length > 0);
+  const digitCounts = new Array<number>(SIZE + 1).fill(0);
+  const digitConflicted = new Array<boolean>(SIZE + 1).fill(false);
+  game.cells.forEach((cell, index) => {
+    if (cell.value > 0) {
+      digitCounts[cell.value] += 1;
+      if (conflicts.has(index)) digitConflicted[cell.value] = true;
+    }
+  });
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -93,7 +101,11 @@ export function SudokuView({ game, conflicts, newRecord, saveError, onRetryBest,
             >
               {value || (notes.length > 0 && (
                 <span className="sudoku-notes" aria-hidden="true">
-                  {digits.map((digit) => <span key={digit}>{notes.includes(digit) ? digit : null}</span>)}
+                  {digits.map((digit) => (
+                    <span key={digit} data-match={notes.includes(digit) && selectedCell?.value === digit ? "true" : undefined}>
+                      {notes.includes(digit) ? digit : null}
+                    </span>
+                  ))}
                 </span>
               ))}
             </button>
@@ -101,26 +113,29 @@ export function SudokuView({ game, conflicts, newRecord, saveError, onRetryBest,
         })}
       </div>
       <div className="sudoku-tools" role="group" aria-label="数独操作">
-        <button type="button" className="btn btn-ghost cursor-interaction" data-testid="sudoku-notes-toggle"
-          aria-pressed={notesMode} disabled={won} onClick={() => setNotesMode(!notesMode)}
-        >{notesMode ? "笔记" : "填数"}</button>
-        <button type="button" className="btn btn-ghost cursor-interaction" data-testid="sudoku-erase"
-          disabled={!canErase} onClick={() => onMove((state) => setCellValue(state, selectedIndex, 0))}
+        <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-notes-toggle"
+          title="切换笔记模式 (N)" aria-pressed={notesMode} disabled={won} onClick={() => setNotesMode(!notesMode)}
+        >{notesMode ? "笔记 开" : "笔记 关"}</button>
+        <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-erase"
+          title="擦除 (Backspace)" disabled={!canErase} onClick={() => onMove((state) => setCellValue(state, selectedIndex, 0))}
         >擦除</button>
-        <button type="button" className="btn btn-ghost cursor-interaction" data-testid="sudoku-undo"
-          disabled={won || game.undoStack.length === 0} onClick={() => onMove(undoSudoku)}
+        <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-undo"
+          title="撤销 (Ctrl/Cmd+Z)" disabled={won || game.undoStack.length === 0} onClick={() => onMove(undoSudoku)}
         >撤销</button>
-        <button type="button" className="btn btn-ghost cursor-interaction" data-testid="sudoku-redo"
-          disabled={won || game.redoStack.length === 0} onClick={() => onMove(redoSudoku)}
+        <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-redo"
+          title="重做 (Ctrl/Cmd+Shift+Z)" disabled={won || game.redoStack.length === 0} onClick={() => onMove(redoSudoku)}
         >重做</button>
       </div>
-      <div className="sudoku-pad" role="group" aria-label="数字键盘">
-        {digits.map((digit) => (
-          <button key={digit} type="button" className="btn btn-secondary cursor-interaction"
-            data-testid={`sudoku-pad-${digit}`} disabled={won}
-            onClick={() => onMove((state) => (notesMode ? toggleCellNote : setCellValue)(state, selectedIndex, digit))}
-          >{digit}</button>
-        ))}
+      <div className="sudoku-pad" role="group" aria-label="数字键盘" data-notes={notesMode}>
+        {digits.map((digit) => {
+          const completed = digitCounts[digit] >= SIZE && !digitConflicted[digit];
+          return (
+            <button key={digit} type="button" className="btn sudoku-key cursor-interaction"
+              data-testid={`sudoku-pad-${digit}`} data-completed={completed || undefined} disabled={won}
+              onClick={() => onMove((state) => (notesMode ? toggleCellNote : setCellValue)(state, selectedIndex, digit))}
+            >{digit}</button>
+          );
+        })}
       </div>
       {saveError && (
         <div className="game-notice loss-notice">
@@ -131,7 +146,7 @@ export function SudokuView({ game, conflicts, newRecord, saveError, onRetryBest,
         </div>
       )}
       {won && (
-        <div className="game-notice">
+        <div className="game-notice win-notice">
           <span role="status">解题成功！用时 {formatTime(game.elapsedSeconds)}{newRecord && " · 新纪录"}</span>
           <button type="button" className="btn btn-primary cursor-interaction" onClick={onRestart}>再来一局</button>
         </div>
