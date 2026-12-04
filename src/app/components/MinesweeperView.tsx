@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { chordCell, revealCell, toggleFlag, type MinesweeperState } from "../../engines/minesweeper";
 import { formatTime } from "./HeaderBar";
 
@@ -29,18 +29,10 @@ function CellIcon({ kind }: { kind: "flag" | "mine" | "wrong-flag" }) {
 }
 
 export function MinesweeperView({ game, newRecord, onMove, onRestart }: Props) {
-  const [flagMode, setFlagMode] = useState(false);
   const finished = game.status === "won" || game.status === "lost";
 
   return (
     <>
-      <div className="board-controls">
-        <div className="segmented" role="group" aria-label="扫雷操作模式">
-          <button type="button" className="btn btn-ghost cursor-interaction" aria-pressed={!flagMode} onClick={() => setFlagMode(false)}>挖开</button>
-          <button type="button" className="btn btn-ghost cursor-interaction" aria-pressed={flagMode} onClick={() => setFlagMode(true)}>标旗</button>
-        </div>
-        <span className="text-muted text-small">右键或 Shift / Alt + 点击标旗</span>
-      </div>
       {game.status === "won" && (
         <div className="game-notice win-notice">
           <span role="status">恭喜，你赢了！用时 {formatTime(game.elapsedSeconds)}{newRecord && " · 新纪录"}</span>
@@ -71,7 +63,7 @@ export function MinesweeperView({ game, newRecord, onMove, onRestart }: Props) {
                 aria-label={`第 ${row + 1} 行第 ${col + 1} 列：${label}`}
                 data-row={row} data-col={col} data-state={state} data-number={number} disabled={disabled}
                 onClick={(event) => {
-                  if (flagMode || event.shiftKey || event.altKey) {
+                  if (event.shiftKey || event.altKey) {
                     if (revealed) return;
                     onMove(toggleFlag, row, col);
                     return;

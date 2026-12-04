@@ -10,6 +10,38 @@ const directions: Record<string, readonly [number, number]> = {
 const clamp = (position: number) => Math.max(0, Math.min(SIZE - 1, position));
 const box = (row: number, col: number) => Math.floor(row / 3) * 3 + Math.floor(col / 3);
 
+function ToolIcon({ kind }: { kind: "notes" | "erase" | "undo" | "redo" }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      {kind === "notes" && (
+        <>
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+        </>
+      )}
+      {kind === "erase" && (
+        <>
+          <path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21" />
+          <path d="M22 21H7" />
+          <path d="m5 11 9 9" />
+        </>
+      )}
+      {kind === "undo" && (
+        <>
+          <path d="M9 14 4 9l5-5" />
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11" />
+        </>
+      )}
+      {kind === "redo" && (
+        <>
+          <path d="m15 14 5-5-5-5" />
+          <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 type Props = {
   game: SudokuState;
   conflicts: ReadonlySet<number>;
@@ -114,17 +146,25 @@ export function SudokuView({ game, conflicts, newRecord, saveError, onRetryBest,
       </div>
       <div className="sudoku-tools" role="group" aria-label="数独操作">
         <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-notes-toggle"
-          title="切换笔记模式 (N)" aria-pressed={notesMode} disabled={won} onClick={() => setNotesMode(!notesMode)}
-        >{notesMode ? "笔记 开" : "笔记 关"}</button>
+          aria-label={notesMode ? "笔记：开 (N)" : "笔记：关 (N)"}
+          data-tooltip={notesMode ? "笔记：开 (N)" : "笔记：关 (N)"}
+          aria-pressed={notesMode} disabled={won} onClick={() => setNotesMode(!notesMode)}
+        >
+          <ToolIcon kind="notes" />
+          {notesMode && <span className="tool-active-dot" aria-hidden="true" />}
+        </button>
         <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-erase"
-          title="擦除 (Backspace)" disabled={!canErase} onClick={() => onMove((state) => setCellValue(state, selectedIndex, 0))}
-        >擦除</button>
+          aria-label="擦除 (Backspace)" data-tooltip="擦除 (Backspace)"
+          disabled={!canErase} onClick={() => onMove((state) => setCellValue(state, selectedIndex, 0))}
+        ><ToolIcon kind="erase" /></button>
         <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-undo"
-          title="撤销 (Ctrl/Cmd+Z)" disabled={won || game.undoStack.length === 0} onClick={() => onMove(undoSudoku)}
-        >撤销</button>
+          aria-label="撤销 (Ctrl/Cmd+Z)" data-tooltip="撤销 (Ctrl/Cmd+Z)"
+          disabled={won || game.undoStack.length === 0} onClick={() => onMove(undoSudoku)}
+        ><ToolIcon kind="undo" /></button>
         <button type="button" className="btn sudoku-tool-btn cursor-interaction" data-testid="sudoku-redo"
-          title="重做 (Ctrl/Cmd+Shift+Z)" disabled={won || game.redoStack.length === 0} onClick={() => onMove(redoSudoku)}
-        >重做</button>
+          aria-label="重做 (Ctrl/Cmd+Shift+Z)" data-tooltip="重做 (Ctrl/Cmd+Shift+Z)"
+          disabled={won || game.redoStack.length === 0} onClick={() => onMove(redoSudoku)}
+        ><ToolIcon kind="redo" /></button>
       </div>
       <div className="sudoku-pad" role="group" aria-label="数字键盘" data-notes={notesMode}>
         {digits.map((digit) => {

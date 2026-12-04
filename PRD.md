@@ -40,7 +40,7 @@
 - **游戏切换 Tab**：`扫雷` / `数独`。
 - **难度选择器**：随当前游戏动态显示对应难度选项。
 - **新开一局按钮**：立即按当前难度重新开局。
-- **状态与计时器**：紧凑展示当前状态（剩余雷数 / 冲突提示 / 胜负提示）与用时（`MM:SS`）。
+- **状态、计时器与规则提示**：紧凑展示当前状态（剩余雷数 / 冲突提示 / 胜负提示）、用时（`MM:SS`）与最右侧 `?` 规则图标（悬停/聚焦即弹出当前游戏的玩法目标、核心规则与快捷操作，点击可固定查看）。
 
 ### 3.2 响应式布局
 - 重点适配对话侧边面板窄屏（最小宽度 `320px`）以及全局视图宽屏。
@@ -63,9 +63,8 @@
 ### 3.5 跨平台输入适配
 - **快捷键双平台兼容**：所有组合键同时监听 `metaKey`（macOS `Cmd`）与 `ctrlKey`（Windows / Linux `Ctrl`）。
 - **扫雷标旗多方式适配（照顾 macOS 触控板）**：
-  - 鼠标右键点击标旗 / 取消标旗（阻止默认右键菜单）。
+  - 鼠标左键翻开 / 和弦快开，鼠标右键点击标旗 / 取消标旗（阻止默认右键菜单）。
   - `Shift + 左键` 或 `Alt + 左键` 标旗 / 取消标旗。
-  - 顶部或棋盘上方提供显式的 **`挖开 / 标旗` 模式切换开关**，支持纯左键/触控点击完成标旗。
 
 ---
 
@@ -140,7 +139,7 @@
 | **AC-03** | MCP Server 协议与元信息正确（`initialize`、`tools/list` 含 `openai/ui` 与 `com.google.antigravity/ui` entrypoints、`chatcade_open` 空参 `{}` 与带参调用、`resources/read` 返回单文件 HTML） | Vitest 子进程启动 `node ./dist/server.js` 做真实 `stdio` JSON-RPC 集成测试通过 |
 | **AC-04** | MCP Server 遵守 `stdio` 通道纪律，`stdout` 仅输出合法 JSON-RPC 帧 | 集成测试校验 `stdout` 无杂散日志输出 |
 | **AC-05** | 单文件 HTML 构建产物完全自包含（零外网 `http://` / `https://` 资源引用） | 构建校验脚本 / 测试断言通过 |
-| **AC-06** | 扫雷前端端到端交互完整（翻格、标旗、模式切换、新局、状态恢复） | Playwright 无头浏览器 E2E 测试通过 |
+| **AC-06** | 扫雷前端端到端交互完整（翻格、标旗、规则提示、新局、状态恢复） | Playwright 无头浏览器 E2E 测试通过 |
 | **AC-07** | 数独前端端到端交互完整（填数、笔记模式、冲突标红、撤销、刷新页面残局恢复） | Playwright 无头浏览器 E2E 测试通过 |
 | **AC-08** | 窄屏侧边栏（`360px` 宽）与宽屏下无外层水平滚动溢出 | Playwright 视口宽度布局断言通过 |
 | **AC-09** | 插件清单完整性（`.codex-plugin/plugin.json`、`.mcp.json`、`.agents/plugins/marketplace.json`、`plugin.json`、`mcp_config.json`、`assets/icon.svg`、`assets/icon-dark.svg`）与全静态类型检查 | `pnpm typecheck` 与清单校验通过 |

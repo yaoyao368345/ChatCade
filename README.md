@@ -16,6 +16,9 @@
   <a href="https://github.com/yaoyao368345/ChatCade/actions/workflows/ci.yml">
     <img src="https://github.com/yaoyao368345/ChatCade/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
+  <a href="https://github.com/yaoyao368345/ChatCade/releases/latest">
+    <img src="https://img.shields.io/github/v/release/yaoyao368345/ChatCade" alt="Release" />
+  </a>
 </p>
 
 ---
@@ -73,9 +76,9 @@
 
 - **核心规则**：首击格及 8 邻域保证无雷、空白格 BFS 自动泛洪展开、已标旗格不可直接翻开、数字格支持和弦快开（Chord）、首次点击后启动计时并在切换标签页或页面不可见时自动暂停。
 - **多方式标旗**（适配桌面鼠标与 macOS 触控板）：
-  - 鼠标右键点击标旗 / 取消标旗
+  - 鼠标左键翻开 / 和弦快开，鼠标右键点击标旗 / 取消标旗
   - `Shift + 左键` 或 `Alt + 左键` 标旗 / 取消标旗
-  - 界面内嵌 **`挖开 / 标旗` 模式切换开关**，支持纯左键/触控完成标旗
+- **规则提示浮层**：顶栏状态行最右侧提供 `?` 规则图标，悬停或点击即可查看当前游戏的玩法目标、数字规律与快捷操作。
 
 ### 数独（Sudoku）
 
@@ -89,14 +92,51 @@
 
 ---
 
-## 快速开始
+## Quick Start（快速开始）
 
-### 环境要求
+### 方式一：下载 Release 预构建包（推荐，免编译）
+
+仅需本机已安装 **Node.js `>= 22`**（无需安装 `pnpm` 或执行构建），前往 [GitHub Releases](https://github.com/yaoyao368345/ChatCade/releases/latest) 下载 `chatcade-v0.1.0.zip`（或 `.tar.gz`），解压后按所用宿主任选以下一步即可生效：
+
+#### 1. Antigravity
+
+- **macOS / Linux**：
+  ```bash
+  mkdir -p ~/.gemini/config/plugins/chatcade
+  unzip -o chatcade-v0.1.0.zip -d ~/.gemini/config/plugins/chatcade
+  ```
+- **Windows（PowerShell）**：
+  ```powershell
+  Expand-Archive -Path .\chatcade-v0.1.0.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins\chatcade" -Force
+  ```
+
+放置完成后在 Antigravity 插件管理中启用 **ChatCade**，即可从右侧面板入口、全局侧边栏，或直接对话让助手打开。
+
+#### 2. Codex / ChatGPT 桌面端
+
+将压缩包解压到任意常驻目录（例如 `~/chatcade`），进入该目录执行：
+
+```bash
+codex plugin marketplace add .
+codex plugin add chatcade@chatcade-local
+```
+
+安装后宿主会直接通过 `node ./dist/server.js` 启动本地插件，可在对话侧边栏或全局侧边栏打开游玩。
+
+#### 3. 独立浏览器直接试玩
+
+无需安装任何桌面客户端，解压后直接用浏览器双击打开 `dist/app.html` 即可离线游玩扫雷与数独。
+
+---
+
+### 方式二：从源码克隆与构建（开发 / 自定义）
+
+#### 环境要求
 
 - **Node.js**：`^22.13.0 || >=24.0.0`
 - **pnpm**：`11`
 
-### 克隆、安装与构建
+#### 克隆、安装与构建
 
 ```bash
 git clone https://github.com/yaoyao368345/ChatCade.git
@@ -110,7 +150,7 @@ pnpm build
 - `dist/app.html`：由 Vite + `vite-plugin-singlefile` 内联打包的单文件前端（自动校验无外网引用）
 - `dist/server.js`：由 esbuild 打包的 ESM Node `stdio` MCP Server
 
-### 本地浏览器独立预览
+#### 本地浏览器热更新预览
 
 ```bash
 pnpm dev
@@ -118,29 +158,27 @@ pnpm dev
 
 启动 Vite 开发服务（默认端口 `4173`），自动识别独立浏览器环境并跳过宿主握手直接进入可玩界面。
 
-### 作为本地桌面插件安装
+#### 从源码安装到本地桌面宿主
 
-#### Codex / ChatGPT 桌面端
+- **Codex / ChatGPT 桌面端**（在仓库根目录执行）：
+  ```bash
+  pnpm build
+  codex plugin marketplace add .
+  codex plugin add chatcade@chatcade-local
+  ```
+- **Antigravity**：
+  ```bash
+  git clone https://github.com/yaoyao368345/ChatCade.git ~/.gemini/config/plugins/chatcade
+  cd ~/.gemini/config/plugins/chatcade
+  pnpm install --frozen-lockfile && pnpm build
+  ```
 
-仓库已提供 `.agents/plugins/marketplace.json`、`.codex-plugin/plugin.json` 与 `.mcp.json`，可在项目根目录通过 Codex CLI 注册本地市场并安装插件：
+### 打开与游玩
 
-```bash
-pnpm build
-codex plugin marketplace add .
-codex plugin add chatcade@chatcade-local
-```
-
-安装后宿主将直接执行 `node ./dist/server.js`（工作目录 `.`）启动本地插件。
-
-#### Antigravity
-
-仓库根目录已提供 Antigravity 插件清单 `plugin.json` 与 `mcp_config.json`，且服务端工具名与入口已同步适配。将仓库克隆或复制到 `~/.gemini/config/plugins/chatcade` 并构建即可被自动发现加载：
-
-```bash
-git clone https://github.com/yaoyao368345/ChatCade.git ~/.gemini/config/plugins/chatcade
-cd ~/.gemini/config/plugins/chatcade
-pnpm install --frozen-lockfile && pnpm build
-```
+- **侧边栏入口**：在任意对话侧边栏（`thread` / `aux_pane`）点击 **ChatCade**，等待模型输出时随时开局，不阻塞对话。
+- **全局视图入口**：在宿主全局导航栏（`global`）点击 **ChatCade** 进入宽屏视图。
+- **对话指令触发**：在对话中直接输入如“打开 ChatCade 扫雷中级”或“帮我开一局数独困难”，模型会自动调用 `chatcade_open`。
+- **查看规则**：界面顶栏右侧提供 `?` 图标，鼠标悬停或点击即可查看扫雷九宫格数字含义与数独玩法说明。
 
 ---
 

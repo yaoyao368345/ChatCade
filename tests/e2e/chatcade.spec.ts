@@ -76,23 +76,19 @@ test("AC-06：扫雷首击、标旗保护、刷新恢复和新局", async ({ pag
   await target.click({ modifiers: ["Shift"] });
   await expect(target).toHaveAttribute("data-state", "flagged");
   await expect(status).toHaveText("剩余雷数 9");
-  await target.click({ modifiers: ["Shift"] });
-  await expect(target).toHaveAttribute("data-state", "hidden");
-  await expect(status).toHaveText("剩余雷数 10");
-
-  const flagMode = page.getByRole("button", { name: "标旗", exact: true });
-  const revealMode = page.getByRole("button", { name: "挖开", exact: true });
-  await flagMode.click();
-  await expect(flagMode).toHaveAttribute("aria-pressed", "true");
-  await target.click();
-  await expect(target).toHaveAttribute("data-state", "flagged");
-  await expect(status).toHaveText("剩余雷数 9");
-  await revealMode.click();
-  await expect(revealMode).toHaveAttribute("aria-pressed", "true");
   await target.click();
   await expect(target).toHaveAttribute("data-state", "flagged");
   await expect(revealed).toHaveCount(initialRevealedCount);
   await expect(status).toHaveText("剩余雷数 9");
+
+  const rulesTrigger = page.getByTestId("rules-trigger");
+  const rulesPopover = page.getByTestId("rules-popover");
+  await rulesTrigger.click();
+  await expect(rulesTrigger).toHaveAttribute("aria-expanded", "true");
+  await expect(rulesPopover).toBeVisible();
+  await expect(rulesPopover).toContainText("九宫格");
+  await page.keyboard.press("Escape");
+  await expect(rulesTrigger).toHaveAttribute("aria-expanded", "false");
 
   const safeHidden = cells.and(page.locator('[data-row="4"][data-col="0"]'));
   await expect(safeHidden).toHaveAttribute("data-state", "hidden");
@@ -123,6 +119,7 @@ test("AC-07：数独填数、笔记、冲突、撤销重做和刷新恢复", asy
   const tab = page.getByTestId("tab-sudoku");
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("rules-popover")).toContainText("数独怎么玩");
 
   const cells = sudokuCells(page);
   const givens = cells.and(page.locator('[data-given="true"]'));
